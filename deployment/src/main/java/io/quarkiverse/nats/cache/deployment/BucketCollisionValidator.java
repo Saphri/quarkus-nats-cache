@@ -9,14 +9,15 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import io.quarkiverse.nats.cache.runtime.NatsCacheBuildRecorder;
-import io.quarkiverse.nats.cache.runtime.NatsCachesBuildTimeConfig;
 import io.quarkiverse.nats.cache.runtime.NatsCacheInfo;
+import io.quarkiverse.nats.cache.runtime.NatsCachesBuildTimeConfig;
 import io.quarkus.cache.runtime.CacheBuildConfig;
 
 /**
  * Build-time bucket validation (design D8): per-cache settings and bucket collisions.
  *
- * <p>The default name-to-bucket derivation ({@link NatsCacheInfo#defaultBucket(String)}) is not injective: for
+ * <p>
+ * The default name-to-bucket derivation ({@link NatsCacheInfo#defaultBucket(String)}) is not injective: for
  * example {@code my.cache} and {@code my_cache} both derive to {@code MY_CACHE}. When two {@code nats}-typed
  * caches end up on the same bucket because of that derivation, the build fails naming both caches and pointing
  * at the explicit bucket property. A shared bucket is only allowed when <em>every</em> cache in the group pins

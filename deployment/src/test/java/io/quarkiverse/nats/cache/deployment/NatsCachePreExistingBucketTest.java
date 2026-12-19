@@ -11,6 +11,9 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.nats.client.JetStreamApiException;
+import io.nats.client.api.KeyValueConfiguration;
+import io.nats.client.api.KeyValueStatus;
 import io.quarkiverse.nats.cache.runtime.NatsKvCacheImpl;
 import io.quarkiverse.nats.cache.runtime.codec.CacheTypeAllowList;
 import io.quarkiverse.nats.cache.runtime.codec.KeyCodec;
@@ -18,9 +21,6 @@ import io.quarkiverse.reactive.messaging.nats.jetstream.client.Client;
 import io.quarkus.cache.Cache;
 import io.quarkus.cache.CacheName;
 import io.quarkus.test.junit.QuarkusTest;
-import io.nats.client.JetStreamApiException;
-import io.nats.client.api.KeyValueConfiguration;
-import io.nats.client.api.KeyValueStatus;
 
 /**
  * Task 5.5: a bucket that already exists (created externally with different settings) is used unmodified —

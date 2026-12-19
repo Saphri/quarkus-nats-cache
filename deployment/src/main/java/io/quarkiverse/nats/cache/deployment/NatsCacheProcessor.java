@@ -23,7 +23,8 @@ import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 /**
  * Deployment build steps for the NATS KV cache backend.
  *
- * <p>Follows the {@code InfinispanCacheProcessor} pattern: a {@code @Record(RUNTIME_INIT)} step produces the
+ * <p>
+ * Follows the {@code InfinispanCacheProcessor} pattern: a {@code @Record(RUNTIME_INIT)} step produces the
  * {@link CacheManagerInfoBuildItem} whose supplier is resolved lazily by the core cache extension when it
  * builds the {@code CacheManager} bean, and plain build steps handle native-image reflection and build-time
  * validation.
@@ -41,7 +42,8 @@ public class NatsCacheProcessor {
      * handles the resolved type of the requested caches; ours answers for {@code "nats"} only, so it coexists
      * with the Caffeine backend (task 4.3).
      *
-     * <p>The application's packages are handed to the recorder for the codec type allow-list: stored entries may
+     * <p>
+     * The application's packages are handed to the recorder for the codec type allow-list: stored entries may
      * only name classes from them (plus the JDK value types and {@code quarkus.nats-cache.allowed-packages}),
      * never an arbitrary class on the classpath. The recorder builds the allow-list together with the caches, so
      * it is in place before any cache operation can decode an entry.
@@ -62,9 +64,11 @@ public class NatsCacheProcessor {
     /**
      * Native-image reflection for the codec (design D8).
      *
-     * <p>{@code KeyCodec} reads the private {@code cacheName} field of {@link DefaultCacheKey} reflectively.
+     * <p>
+     * {@code KeyCodec} reads the private {@code cacheName} field of {@link DefaultCacheKey} reflectively.
      *
-     * <p>Cached values are arbitrary application types whose exact runtime class is only known at run time
+     * <p>
+     * Cached values are arbitrary application types whose exact runtime class is only known at run time
      * (the codec embeds it as a Jackson {@code @class} property and deserializes with default typing). Quarkus
      * only auto-registers types it can infer statically (e.g. REST method signatures), so an unregistered POJO
      * would silently serialize to an empty object in native mode. We therefore register every <em>application</em>
@@ -108,7 +112,8 @@ public class NatsCacheProcessor {
      * up on the same bucket because of the default name-to-bucket derivation also fail the build, naming both caches
      * and pointing at the explicit bucket property. Deliberate sharing via explicit {@code bucket=} values is allowed.
      *
-     * <p>Reported as Quarkus validation errors (standard diagnostics, grouped with any other validation
+     * <p>
+     * Reported as Quarkus validation errors (standard diagnostics, grouped with any other validation
      * failure) instead of a raw {@code DeploymentException}; producing build items also keeps this step in
      * the build graph without an artificial always-run marker.
      */

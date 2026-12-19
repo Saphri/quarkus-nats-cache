@@ -18,8 +18,10 @@ import io.smallrye.mutiny.Uni;
 /**
  * {@link KvBucket} over the quarkiverse nats-jetstream {@link Client} (and raw JNats for the whole-bucket purge).
  *
- * <p>Absorbs the transport quirks so the cache sees clean outcomes: a miss arrives as a {@code null} item and
- * becomes {@link ReadEntry#miss()}, an entry without a value becomes {@link ReadEntry#unreadable()}; a create refused with {@code 10071} (wrong last sequence) becomes
+ * <p>
+ * Absorbs the transport quirks so the cache sees clean outcomes: a miss arrives as a {@code null} item and
+ * becomes {@link ReadEntry#miss()}, an entry without a value becomes {@link ReadEntry#unreadable()}; a create refused with
+ * {@code 10071} (wrong last sequence) becomes
  * {@link CreateResult#ALREADY_CACHED}; quarkiverse only offers create with a TTL, so an entry without one is written
  * with the longest TTL the client accepts; purge markers carry a short TTL, with a plain-purge fallback for buckets
  * that do not allow per-message TTLs.

@@ -17,17 +17,19 @@ import io.quarkus.cache.DefaultCacheKey;
 /**
  * Uniform codec between arbitrary Java cache keys and NATS KV subject-safe strings (design D4).
  *
- * <p>Every key — plain values, POJOs, {@link CompositeCacheKey}, {@link DefaultCacheKey} — is serialized
+ * <p>
+ * Every key — plain values, POJOs, {@link CompositeCacheKey}, {@link DefaultCacheKey} — is serialized
  * with Jackson (embedded type info) and base64url-encoded (no padding), producing an opaque but fully
  * reversible subject token. Decoding is the exact inverse, so stored keys always round-trip back to the
  * original object; this is what makes {@code invalidateIf(predicate)} work uniformly: every stored key can
  * be decoded back into a Java object for predicate evaluation.
  *
- * <p>Constraints enforced here (spec: *Key type support and clear failure*, *Key length and determinism*):
+ * <p>
+ * Constraints enforced here (spec: *Key type support and clear failure*, *Key length and determinism*):
  * <ul>
- *   <li>keys whose class is not reconstructable by Jackson are rejected at store time with an error naming
- *       the offending class (validated once per class, then memoized);</li>
- *   <li>encoded keys longer than {@link #MAX_ENCODED_KEY_LENGTH} characters are rejected at store time.</li>
+ * <li>keys whose class is not reconstructable by Jackson are rejected at store time with an error naming
+ * the offending class (validated once per class, then memoized);</li>
+ * <li>encoded keys longer than {@link #MAX_ENCODED_KEY_LENGTH} characters are rejected at store time.</li>
  * </ul>
  */
 public final class KeyCodec {
@@ -193,7 +195,8 @@ public final class KeyCodec {
             fromJson(toJson(element)); // trial round-trip of the element alone
         } catch (CacheKeyEncodingException e) {
             throw new CacheKeyEncodingException(
-                    "Composite cache key element class '" + elementClass.getName() + "' is not supported by the NATS KV cache codec: "
+                    "Composite cache key element class '" + elementClass.getName()
+                            + "' is not supported by the NATS KV cache codec: "
                             + e.getMessage(),
                     e);
         }
