@@ -17,12 +17,15 @@ import io.quarkus.test.junit.QuarkusIntegrationTest;
  * Task 6.1: native-image smoke test (put, get-hit, get-miss, invalidate — plus the native-specific risks:
  * Jackson reflection on POJOs, composite keys, cached nulls and the {@code @CacheResult} interceptor).
  *
- * <p>Runs against the executable produced by quarkus-maven-plugin ({@code -Dnative}) via
+ * <p>
+ * Runs against the executable produced by quarkus-maven-plugin ({@code -Dnative}) via
  * {@code @QuarkusIntegrationTest}; bean injection is not available there, so the cache is driven over HTTP
  * through {@link CacheSmokeResource} (standard Quarkus pattern). The app listens on
  * {@code quarkus.http.test-port} (default 8081), as set by the test launcher.
  *
- * <p>Run with (Maven Wrapper — pins Maven 3.9.14):
+ * <p>
+ * Run with (Maven Wrapper — pins Maven 3.9.14):
+ * 
  * <pre>
  *   ./mvnw install -DskipTests
  *   ./mvnw -pl integration-tests verify -Dnative

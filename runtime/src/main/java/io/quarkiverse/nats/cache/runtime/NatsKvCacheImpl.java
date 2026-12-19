@@ -25,28 +25,33 @@ import io.smallrye.mutiny.Uni;
 /**
  * Implementation of the Quarkus cache API backed by a NATS JetStream KV bucket (design D1–D8).
  *
- * <p>Read path: {@code get}/{@code getAsync} first read the entry for the encoded key; a miss falls through to the
+ * <p>
+ * Read path: {@code get}/{@code getAsync} first read the entry for the encoded key; a miss falls through to the
  * value loader. The read path fails open: an unreadable entry or an unreachable server also falls through to the
  * loader, and a failed write still returns the loaded value.
  * Concurrent loads of the same key share a single loader execution via the in-flight map (design D3). The loaded
  * value is stored with the universal envelope ({@code {data}}), so cached {@code null} results round-trip
  * losslessly.
  *
- * <p>Writes only ever create an entry (first write wins); an unreadable entry is purged before its reload is
+ * <p>
+ * Writes only ever create an entry (first write wins); an unreadable entry is purged before its reload is
  * stored.
  *
- * <p>Per-item expiration (design D6): {@code expiresAfter} is written as a server-side per-message TTL
+ * <p>
+ * Per-item expiration (design D6): {@code expiresAfter} is written as a server-side per-message TTL
  * ({@code Nats-TTL} header), so the server removes the entry when it elapses. NATS TTLs have whole-second
  * granularity: durations are rounded up to the next second. Entries without {@code expiresAfter} have no
  * per-item expiration (only the bucket's max age, if any, removes them). Buckets provisioned by this extension
  * allow per-message TTLs; a pre-existing bucket that does not rejects every write, and writes fail open (the loaded
  * value is returned uncached).
  *
- * <p>Invalidation: {@code invalidate(key)} purges the key (including its history); {@code invalidateAll()} purges
+ * <p>
+ * Invalidation: {@code invalidate(key)} purges the key (including its history); {@code invalidateAll()} purges
  * the whole bucket; {@code invalidateIf(predicate)} streams the bucket's keys, decodes each back to its original
  * Java object and purges the matches.
  *
- * <p>This class holds the cache policy only; how to talk to NATS lives behind {@link KvBucket}.
+ * <p>
+ * This class holds the cache policy only; how to talk to NATS lives behind {@link KvBucket}.
  */
 public class NatsKvCacheImpl extends AbstractCache implements Cache {
 

@@ -41,7 +41,7 @@ class BucketCollisionValidatorTest {
         assertThat(BucketCollisionValidator.validate(
                 Set.of("alpha", "beta"), config("nats", Map.of()),
                 natsConfig(Map.of("alpha", bucket("SHARED"), "beta", bucket("SHARED")))))
-                        .isEmpty();
+                .isEmpty();
     }
 
     @Test
@@ -63,7 +63,7 @@ class BucketCollisionValidatorTest {
         // Same derived-bucket pattern, but the caches are of another backend type.
         assertThat(BucketCollisionValidator.validate(
                 COLLIDING_NAMES, config("caffeine", Map.of()), natsConfig(Map.of())))
-                        .isEmpty();
+                .isEmpty();
     }
 
     @Test
@@ -73,14 +73,14 @@ class BucketCollisionValidatorTest {
         overrides.put("my_cache", "caffeine");
         assertThat(BucketCollisionValidator.validate(
                 COLLIDING_NAMES, config("nats", overrides), natsConfig(Map.of())))
-                        .isEmpty();
+                .isEmpty();
     }
 
     @Test
     void distinctDerivedBucketsAreFine() {
         assertThat(BucketCollisionValidator.validate(
                 Set.of("alpha", "beta"), config("nats", Map.of()), natsConfig(Map.of())))
-                        .isEmpty();
+                .isEmpty();
     }
 
     @Test
@@ -88,10 +88,10 @@ class BucketCollisionValidatorTest {
         assertThat(BucketCollisionValidator.validate(
                 Set.of("alpha", "beta"), config("nats", Map.of()),
                 natsConfig(Map.of("alpha", bucket("bad.name")))))
-                        .singleElement(STRING)
-                        .contains("quarkus.nats-cache.caches.alpha.bucket")
-                        .contains("'bad.name'")
-                        .contains("is not a valid NATS KV bucket name");
+                .singleElement(STRING)
+                .contains("quarkus.nats-cache.caches.alpha.bucket")
+                .contains("'bad.name'")
+                .contains("is not a valid NATS KV bucket name");
     }
 
     @Test
@@ -101,7 +101,7 @@ class BucketCollisionValidatorTest {
         assertThat(BucketCollisionValidator.validate(
                 Set.of("alpha", "beta"), config("nats", overrides),
                 natsConfig(Map.of("alpha", bucket("bad.name")))))
-                        .isEmpty();
+                .isEmpty();
     }
 
     // ------------------------------------------------------------------ test doubles

@@ -15,21 +15,24 @@ import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator.Validity
 /**
  * Allow-list of the classes the codecs may instantiate from a stored {@code @class} type id.
  *
- * <p>Stored keys and values are read back from a shared NATS KV bucket, so the type ids embedded in them are
+ * <p>
+ * Stored keys and values are read back from a shared NATS KV bucket, so the type ids embedded in them are
  * untrusted input: anyone with write access to the bucket could otherwise name an arbitrary class on the
  * classpath and have Jackson instantiate it (the classic polymorphic-deserialization gadget attack). Only
  * these classes are accepted:
  * <ul>
- *   <li>JDK value types in the packages {@code java.lang}, {@code java.util}, {@code java.time} and
- *       {@code java.math} (exact packages, not their sub-packages: e.g. {@code java.util.logging} is denied);</li>
- *   <li>classes in the application's own packages, registered at startup by the deployment module;</li>
- *   <li>classes under the package prefixes configured in {@code quarkus.nats-cache.allowed-packages}.</li>
+ * <li>JDK value types in the packages {@code java.lang}, {@code java.util}, {@code java.time} and
+ * {@code java.math} (exact packages, not their sub-packages: e.g. {@code java.util.logging} is denied);</li>
+ * <li>classes in the application's own packages, registered at startup by the deployment module;</li>
+ * <li>classes under the package prefixes configured in {@code quarkus.nats-cache.allowed-packages}.</li>
  * </ul>
  *
- * <p>The decision is taken on the class <em>name</em>, before Jackson loads the class, so a denied class is
+ * <p>
+ * The decision is taken on the class <em>name</em>, before Jackson loads the class, so a denied class is
  * never initialized.
  *
- * <p>Instances are immutable apart from the warn-once bookkeeping, and nothing is shared between instances: the
+ * <p>
+ * Instances are immutable apart from the warn-once bookkeeping, and nothing is shared between instances: the
  * recorder builds one per application from the build-time package list, so two applications in the same JVM
  * (test suites, dev-mode restarts) never see each other's packages.
  */

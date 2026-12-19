@@ -4,12 +4,12 @@ import java.time.Duration;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
-import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
@@ -24,7 +24,8 @@ import io.quarkus.cache.CompositeCacheKey;
  * REST surface over the {@code smoke} cache so the native {@code @QuarkusIntegrationTest} can drive it over
  * HTTP (bean injection is not supported in integration tests — this is the standard Quarkus pattern).
  *
- * <p>Every write goes through a loader ({@code get(key, loader)}), since the Quarkus {@code Cache} API has no
+ * <p>
+ * Every write goes through a loader ({@code get(key, loader)}), since the Quarkus {@code Cache} API has no
  * {@code put}; a "sentinel" loader distinguishes a hit (cached value returned) from a miss (sentinel loaded and
  * stored). A cached {@code null} is reported as HTTP 204 to keep it distinguishable from a miss.
  */

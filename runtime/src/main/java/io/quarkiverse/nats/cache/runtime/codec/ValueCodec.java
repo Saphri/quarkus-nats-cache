@@ -8,20 +8,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 /**
  * Codec between Java cache values and the stored payload envelope (design D5).
  *
- * <p>Every stored payload is one universal JSON envelope:
+ * <p>
+ * Every stored payload is one universal JSON envelope:
+ * 
  * <pre>{@code { "data": <typed value encoding> }}</pre>
  *
  * <ul>
- *   <li>{@code data} carries the Jackson default-typing encoding of the value, so {@code get()} can
- *       reconstruct the exact runtime class despite generic erasure of {@code Uni<V>};</li>
- *   <li>a cached {@code null} result is stored as the same envelope with {@code "data": null} (KV cannot
- *       store null), which suppresses the loader until the entry is invalidated or expires.</li>
+ * <li>{@code data} carries the Jackson default-typing encoding of the value, so {@code get()} can
+ * reconstruct the exact runtime class despite generic erasure of {@code Uni<V>};</li>
+ * <li>a cached {@code null} result is stored as the same envelope with {@code "data": null} (KV cannot
+ * store null), which suppresses the loader until the entry is invalidated or expires.</li>
  * </ul>
  *
- * <p>Expiration is not part of the payload: per-item expiration is a server-side per-message TTL on the KV write
+ * <p>
+ * Expiration is not part of the payload: per-item expiration is a server-side per-message TTL on the KV write
  * (design D6), so an expired entry is simply gone from the bucket.
  *
- * <p>The envelope structure is built with the plain mapper; the {@code data} member is (de)serialized
+ * <p>
+ * The envelope structure is built with the plain mapper; the {@code data} member is (de)serialized
  * with the typed mapper, since tree operations are not possible on the typed mapper (see
  * {@link NatsCacheJson}).
  */

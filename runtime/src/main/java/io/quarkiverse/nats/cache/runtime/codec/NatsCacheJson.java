@@ -10,24 +10,27 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 /**
  * Shared Jackson configuration for the key and value codecs.
  *
- * <p>Two mappers are kept deliberately separate because of a Jackson constraint: with default typing
+ * <p>
+ * Two mappers are kept deliberately separate because of a Jackson constraint: with default typing
  * ({@code EVERYTHING}, {@code As.PROPERTY}) enabled, tree operations such as {@code readTree} /
  * {@code valueToTree} fail — they deserialize into {@code JsonNode}, which Jackson then tries to resolve
  * as a typed subtype and rejects. Therefore:
  * <ul>
- *   <li>the typed mapper ({@link #typedMapper}) embeds type info (class ids, {@code As.PROPERTY}) so that
- *       {@code readValue(json, Object.class)} reconstructs the exact runtime class despite generic
- *       erasure of {@code Uni<V>}. It is used only for serializing/deserializing whole objects via
- *       {@code writeValueAsBytes} / {@code readValue(..., Object.class)} — never for tree operations;</li>
- *   <li>{@link #PLAIN} performs all structural work (envelope and composite-key trees) without any typing.</li>
+ * <li>the typed mapper ({@link #typedMapper}) embeds type info (class ids, {@code As.PROPERTY}) so that
+ * {@code readValue(json, Object.class)} reconstructs the exact runtime class despite generic
+ * erasure of {@code Uni<V>}. It is used only for serializing/deserializing whole objects via
+ * {@code writeValueAsBytes} / {@code readValue(..., Object.class)} — never for tree operations;</li>
+ * <li>{@link #PLAIN} performs all structural work (envelope and composite-key trees) without any typing.</li>
  * </ul>
  *
- * <p>Typing behavior (verified empirically on Jackson 2.17 through 2.22): natural types (String, Integer,
+ * <p>
+ * Typing behavior (verified empirically on Jackson 2.17 through 2.22): natural types (String, Integer,
  * Double, Boolean) serialize without a marker and decode back to their natural Java types; {@code Long} is
  * wrapped as {@code ["java.lang.Long",42]} so it stays distinct from {@code Integer}; POJOs get an
  * {@code @class} property carrying the exact runtime class name.
  *
- * <p><b>Typing mode:</b> {@link ObjectMapper.DefaultTyping#EVERYTHING} is deprecated since Jackson 2.17
+ * <p>
+ * <b>Typing mode:</b> {@link ObjectMapper.DefaultTyping#EVERYTHING} is deprecated since Jackson 2.17
  * (removed in Jackson 3.0) and the documented alternative {@code NON_FINAL_AND_ENUMS} was rejected after
  * empirical verification on Jackson 2.21.x: it does not type <em>final</em> classes, so final POJOs and
  * immutable collections ({@code List.of}, {@code Map.of}) serialize without a type id and fail to decode
@@ -36,7 +39,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
  * where this setting remains fully functional; if a future Quarkus ships Jackson 3, the codec must be
  * revisited as part of that major migration.
  *
- * <p><b>Type safety:</b> stored type ids are untrusted input, so the typed mapper only resolves classes
+ * <p>
+ * <b>Type safety:</b> stored type ids are untrusted input, so the typed mapper only resolves classes
  * accepted by {@link CacheTypeAllowList}. Unknown properties are ignored so that entries written before a
  * field was removed from a cached class still decode after a rolling deploy.
  */

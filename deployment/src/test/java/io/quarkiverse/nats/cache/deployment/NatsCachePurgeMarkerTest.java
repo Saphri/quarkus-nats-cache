@@ -49,7 +49,7 @@ class NatsCachePurgeMarkerTest {
 
     /** The key encoded the same way the "marker" cache stores it: the allow-list only gates decoding. */
     private String encodedKey() {
-        return new KeyCodec(new CacheTypeAllowList(Set.<String>of(), Set.<String>of())).encode("m");
+        return new KeyCodec(new CacheTypeAllowList(Set.<String> of(), Set.<String> of())).encode("m");
     }
 
     @Test

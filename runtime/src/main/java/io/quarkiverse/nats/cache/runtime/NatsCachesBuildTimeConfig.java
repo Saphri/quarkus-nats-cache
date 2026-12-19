@@ -13,14 +13,16 @@ import io.smallrye.config.WithDefault;
 /**
  * Build-time configuration for the NATS KV cache backend (design D7).
  *
- * <p>Per-cache settings live under {@code quarkus.nats-cache.caches.<name>.<setting>}:
+ * <p>
+ * Per-cache settings live under {@code quarkus.nats-cache.caches.<name>.<setting>}:
  * <ul>
- *   <li>{@code bucket} — explicit NATS KV bucket name; when absent, the sanitized uppercase cache name is used;</li>
- *   <li>{@code ttl} — bucket-level TTL (hard ceiling for entries), applied when the bucket is created;</li>
- *   <li>{@code history} — maximum number of revisions retained per key (1..64, default {@code 1}).</li>
+ * <li>{@code bucket} — explicit NATS KV bucket name; when absent, the sanitized uppercase cache name is used;</li>
+ * <li>{@code ttl} — bucket-level TTL (hard ceiling for entries), applied when the bucket is created;</li>
+ * <li>{@code history} — maximum number of revisions retained per key (1..64, default {@code 1}).</li>
  * </ul>
  *
- * <p>Caches that have no entry here use all defaults. The mapping is consumed both at build time (validation) and
+ * <p>
+ * Caches that have no entry here use all defaults. The mapping is consumed both at build time (validation) and
  * at runtime init (by {@link NatsCacheBuildRecorder}), following the Infinispan cache extension precedent of keeping
  * the build-time config class in the runtime module.
  */
@@ -44,7 +46,10 @@ public interface NatsCachesBuildTimeConfig {
 
     interface Cache {
 
-        /** Explicit bucket name; when absent the sanitized uppercase cache name is used (see {@link NatsCacheInfo#defaultBucket}). */
+        /**
+         * Explicit bucket name; when absent the sanitized uppercase cache name is used (see
+         * {@link NatsCacheInfo#defaultBucket}).
+         */
         Optional<String> bucket();
 
         /** Bucket-level TTL (hard ceiling for entries); applied at bucket creation if the bucket does not exist yet. */

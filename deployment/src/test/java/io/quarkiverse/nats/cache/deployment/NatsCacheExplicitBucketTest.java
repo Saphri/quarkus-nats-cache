@@ -10,12 +10,12 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.nats.client.JetStreamApiException;
+import io.nats.client.support.NatsKeyValueUtil;
 import io.quarkiverse.reactive.messaging.nats.jetstream.client.Client;
 import io.quarkus.cache.Cache;
 import io.quarkus.cache.CacheName;
 import io.quarkus.test.junit.QuarkusTest;
-import io.nats.client.JetStreamApiException;
-import io.nats.client.support.NatsKeyValueUtil;
 
 /**
  * End-to-end proof of the per-name configuration mapping ({@code quarkus.nats-cache.caches.<name>.bucket}):

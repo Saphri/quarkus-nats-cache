@@ -25,7 +25,8 @@ import io.quarkus.runtime.annotations.Recorder;
 /**
  * Records the {@link CacheManagerInfo} for the NATS KV cache backend (design D1, D2).
  *
- * <p>Follows the Infinispan cache extension pattern: the build-time config mapping is captured here and the
+ * <p>
+ * Follows the Infinispan cache extension pattern: the build-time config mapping is captured here and the
  * per-cache implementations are built lazily inside the returned supplier. The {@link Client} bean of the
  * quarkiverse nats-jetstream extension is resolved through Arc at supplier invocation time (the default data
  * source's client carries CDI {@code @Default}, so an unqualified lookup selects it).
@@ -79,7 +80,8 @@ public class NatsCacheBuildRecorder {
                         if (LOGGER.isDebugEnabled()) {
                             LOGGER.debugf("Building NATS KV cache [%s] on bucket [%s]", name, info.bucket());
                         }
-                        caches.put(name, new NatsKvCacheImpl(info, new QuarkiverseKvBucket(client, info), keyCodec, valueCodec));
+                        caches.put(name,
+                                new NatsKvCacheImpl(info, new QuarkiverseKvBucket(client, info), keyCodec, valueCodec));
                     }
                     return new CacheManagerImpl(caches);
                 };
