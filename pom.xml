@@ -54,6 +54,7 @@
     <version.io.quarkiverse.reactivemessaging.nats-jetstream>3.40.17</version.io.quarkiverse.reactivemessaging.nats-jetstream>
     <!-- Not managed by quarkus-bom; version matches the Quarkiverse parent POM. -->
     <assertj-core.version>3.27.7</assertj-core.version>
+    <spotless.version>3.12.0</spotless.version>
   </properties>
 
   <dependencyManagement>
@@ -122,6 +123,81 @@
         </plugin>
       </plugins>
     </pluginManagement>
+    <plugins>
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <version>${spotless.version}</version>
+        <configuration>
+          <java>
+            <includes>
+              <include>src/main/java/**/*.java</include>
+              <include>src/test/java/**/*.java</include>
+            </includes>
+            <eclipse>
+              <file>${maven.multiModuleProjectDirectory}/ide/eclipse-format.xml</file>
+            </eclipse>
+            <importOrder>
+              <order>\#,java.,javax.,jakarta.,org.,com.,</order>
+            </importOrder>
+            <removeUnusedImports/>
+          </java>
+        </configuration>
+      </plugin>
+    </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>spotless-format</id>
+      <activation>
+        <property>
+          <name>!no-format</name>
+        </property>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.diffplug.spotless</groupId>
+            <artifactId>spotless-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>spotless-apply</id>
+                <phase>process-sources</phase>
+                <goals>
+                  <goal>apply</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>spotless-validate</id>
+      <activation>
+        <property>
+          <name>no-format</name>
+        </property>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.diffplug.spotless</groupId>
+            <artifactId>spotless-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>spotless-check</id>
+                <phase>process-sources</phase>
+                <goals>
+                  <goal>check</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 
 </project>

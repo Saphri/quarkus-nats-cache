@@ -15,6 +15,14 @@ Always use `./mvnw` (wrapper version pinned in `.mvn/wrapper/maven-wrapper.prope
   - `-Dnative.surefire.skip` is required: `integration-tests/pom.xml` sets `<skipTests>${native.surefire.skip}</skipTests>` in the `native-image` profile without defining a default value, leaving the property unresolved if omitted.
   - Omit `-Dquarkus.native.container-build` only when `native-image` is on `PATH` (provided by Mandrel in `.devcontainer/devcontainer.json`).
 
+## Code formatting
+
+Spotless enforces the Eclipse formatter profile in `ide/eclipse-format.xml` (Quarkus style) with Quarkus import ordering.
+
+- By default, the build auto-formats Java sources at `process-sources`; use `./mvnw -Dno-format ...` to validate instead of rewriting files (CI does this).
+- `./mvnw spotless:apply` formats all modules explicitly; `./mvnw spotless:check` only verifies.
+- Each clone needs the pre-push hook installed once: `./mvnw spotless:install-git-pre-push-hook`. On push it runs `spotless:check`, auto-applies fixes if needed, and aborts the push so you can commit the formatted files.
+
 ## Test prerequisites & quirks
 
 - **`runtime` tests**: plain JUnit against `FakeKvBucket` — no Docker or Quarkus runtime needed.
