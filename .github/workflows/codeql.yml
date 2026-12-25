@@ -1,29 +1,17 @@
-# For most projects, this workflow file will not need changing; you simply need
-# to commit it to your repository.
-#
-# You may wish to alter this file to override the set of languages analyzed,
-# or to provide custom queries or build logic.
-#
-# ******** NOTE ********
-# We have attempted to detect the languages in your repository. Please check
-# the `language` matrix defined below to confirm you have the correct set of
-# supported CodeQL languages.
-#
 name: "CodeQL"
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "3.40.x" ]
   pull_request:
-    # The branches below must be a subset of the branches above
-    branches: [ "main" ]
+    branches: [ "main", "3.40.x" ]
   schedule:
     - cron: '33 4 * * 0'
 
 jobs:
   analyze:
-    name: Analyze
-    runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
+    name: Analyze ${{ matrix.branch }}
+    runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
@@ -33,17 +21,17 @@ jobs:
       fail-fast: false
       matrix:
         language: [ 'java' ]
-        # CodeQL supports [ 'cpp', 'csharp', 'go', 'java', 'javascript', 'python', 'ruby' ]
-        # Use only 'java' to analyze code written in Java, Kotlin or both
-        # Use only 'javascript' to analyze code written in JavaScript, TypeScript or both
-        # Learn more about CodeQL language support at https://aka.ms/codeql-docs/language-support
+        # Scheduled workflows run only from the default branch. Explicitly scan
+        # both refs; push/PR events scan only the ref they target.
+        branch: ${{ github.event_name == 'schedule' && fromJSON('["main","3.40.x"]') || fromJSON(format('["{0}"]', github.event_name == 'pull_request' && github.base_ref || github.ref_name)) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && matrix.branch || github.sha }}
 
-      # build-mode none: CodeQL extracts Java sources without compiling them. It is GitHub's default for Java
-      # and lets pull-request scans reuse an incremental (overlay) database instead of rebuilding from scratch.
+      # build-mode none extracts Java sources without compiling them.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
@@ -53,4 +41,4 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:${{matrix.language}}"
+          category: "/language:${{ matrix.language }}/branch:${{ matrix.branch }}"
