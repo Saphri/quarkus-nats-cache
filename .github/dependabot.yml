@@ -12,8 +12,8 @@ updates:
       interval: "daily"
     assignees:
       - "Saphri"
-    # Stay on the Quarkus 3.x line (and the matching quarkiverse nats-jetstream release);
-    # see AGENTS.md "Gotchas" for why 4.x is not an automatic upgrade.
+    # Mainline targets Quarkus 4; major Quarkus and NATS upgrades remain manual.
+    # The separate 3.40.x entry below bounds maintenance updates to the 3.40 line.
     ignore:
       - dependency-name: "io.quarkus:*"
         update-types: ["version-update:semver-major"]
@@ -29,8 +29,10 @@ updates:
     # Keep maintenance updates on the Quarkus 3.40-compatible line.
     ignore:
       - dependency-name: "io.quarkus:*"
+        versions: ["[3.41,)"]
         update-types: ["version-update:semver-major"]
       - dependency-name: "io.quarkiverse.reactivemessaging.nats-jetstream:*"
+        versions: ["[3.41,)"]
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
