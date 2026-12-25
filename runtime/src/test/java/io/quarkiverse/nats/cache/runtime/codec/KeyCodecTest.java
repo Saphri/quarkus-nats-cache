@@ -11,8 +11,8 @@ import io.quarkus.cache.DefaultCacheKey;
 class KeyCodecTest {
 
     // In an application the recorder allows the application's packages; here, the fixtures'.
-    private final KeyCodec codec = new KeyCodec(
-            new CacheTypeAllowList(java.util.Set.of(KeyCodecTest.class.getPackageName()), java.util.Set.of()));
+    private final KeyCodec codec = new KeyCodec(TypedJson.create(
+            new CacheTypeAllowList(java.util.Set.of(KeyCodecTest.class.getPackageName()), java.util.Set.of())));
 
     // --- key fixtures -------------------------------------------------------
 

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import io.quarkiverse.nats.cache.runtime.codec.CacheTypeAllowList;
 import io.quarkiverse.nats.cache.runtime.codec.KeyCodec;
+import io.quarkiverse.nats.cache.runtime.codec.TypedJson;
 import io.quarkiverse.nats.cache.runtime.codec.ValueCodec;
 import io.quarkus.cache.CacheException;
 import io.smallrye.mutiny.Uni;
@@ -28,12 +29,14 @@ class NatsKvCacheImplTest {
 
     /** One allow-list for the cache's codecs, as the recorder builds per application. */
     private static final CacheTypeAllowList JDK_ONLY = new CacheTypeAllowList(Set.of(), Set.of());
-    private static final KeyCodec KEYS = new KeyCodec(JDK_ONLY);
+    /** One bridge for the cache's codecs, as the recorder builds per application. */
+    private static final TypedJson TYPED_JSON = TypedJson.create(JDK_ONLY);
+    private static final KeyCodec KEYS = new KeyCodec(TYPED_JSON);
 
     private final FakeKvBucket fake = new FakeKvBucket();
     private final NatsKvCacheImpl cache = new NatsKvCacheImpl(
             NatsCacheInfo.of("test", Optional.empty(), Optional.empty(), 1), fake,
-            KEYS, new ValueCodec(JDK_ONLY));
+            KEYS, new ValueCodec(TYPED_JSON));
 
     private static <T> T await(Uni<T> uni) {
         return uni.await().atMost(Duration.ofSeconds(5));

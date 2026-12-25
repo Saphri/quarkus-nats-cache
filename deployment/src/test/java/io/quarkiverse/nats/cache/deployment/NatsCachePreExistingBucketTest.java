@@ -17,6 +17,7 @@ import io.nats.client.api.KeyValueStatus;
 import io.quarkiverse.nats.cache.runtime.NatsKvCacheImpl;
 import io.quarkiverse.nats.cache.runtime.codec.CacheTypeAllowList;
 import io.quarkiverse.nats.cache.runtime.codec.KeyCodec;
+import io.quarkiverse.nats.cache.runtime.codec.TypedJson;
 import io.quarkiverse.reactive.messaging.nats.jetstream.client.Client;
 import io.quarkus.cache.Cache;
 import io.quarkus.cache.CacheName;
@@ -86,7 +87,7 @@ class NatsCachePreExistingBucketTest {
         // An entry written by someone else (this extension cannot write here): the purge with a marker TTL is
         // refused, and invalidation falls back to a plain purge.
         var kv = client.nativeConnection().keyValue(BUCKET);
-        String key = new KeyCodec(new CacheTypeAllowList(Set.of(), Set.of())).encode("inv");
+        String key = new KeyCodec(TypedJson.create(new CacheTypeAllowList(Set.of(), Set.of()))).encode("inv");
         kv.put(key, "{\"data\":\"external\"}".getBytes(StandardCharsets.UTF_8));
         assertThat(cache.get("inv", k -> "loaded").await().atMost(TIMEOUT)).isEqualTo("external");
 

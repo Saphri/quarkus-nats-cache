@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import io.quarkiverse.nats.cache.runtime.NatsCacheInfo;
 import io.quarkiverse.nats.cache.runtime.codec.CacheTypeAllowList;
 import io.quarkiverse.nats.cache.runtime.codec.KeyCodec;
+import io.quarkiverse.nats.cache.runtime.codec.TypedJson;
 import io.quarkiverse.nats.cache.runtime.kv.QuarkiverseKvBucket;
 import io.quarkiverse.nats.cache.runtime.kv.ReadEntry;
 import io.quarkiverse.reactive.messaging.nats.jetstream.client.Client;
@@ -49,7 +50,8 @@ class NatsCachePurgeMarkerTest {
 
     /** The key encoded the same way the "marker" cache stores it: the allow-list only gates decoding. */
     private String encodedKey() {
-        return new KeyCodec(new CacheTypeAllowList(Set.<String> of(), Set.<String> of())).encode("m");
+        return new KeyCodec(TypedJson.create(new CacheTypeAllowList(Set.<String> of(), Set.<String> of())))
+                .encode("m");
     }
 
     @Test

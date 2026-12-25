@@ -7,7 +7,6 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -37,16 +36,19 @@ public final class KeyCodec {
     /** NATS subject tokens are limited to 255 characters; KV keys must fit in one token. */
     public static final int MAX_ENCODED_KEY_LENGTH = 255;
 
-    private final ObjectMapper typed;
+    /** Type-marker property name Jackson uses for default typing with {@code As.PROPERTY}. */
+    private static final String TYPE_PROPERTY = "@class";
+
+    private final TypedJson typedJson;
 
     /** Key classes already proven reconstructable; per instance, since the answer depends on the allow-list. */
     private final Map<Class<?>, Boolean> roundTripValidated = new ConcurrentHashMap<>();
 
     /**
-     * @param allowList the classes a stored key may name as its type
+     * @param typedJson the application's typed JSON bridge, carrying its type allow-list
      */
-    public KeyCodec(CacheTypeAllowList allowList) {
-        this.typed = NatsCacheJson.typedMapper(allowList);
+    public KeyCodec(TypedJson typedJson) {
+        this.typedJson = typedJson;
     }
 
     /**
@@ -92,26 +94,26 @@ public final class KeyCodec {
             if (key instanceof CompositeCacheKey composite) {
                 // CompositeCacheKey has no no-arg constructor and its elements are heterogeneous, so it is
                 // encoded explicitly as a typed object whose "keyElements" array carries per-element type info.
-                ObjectNode root = NatsCacheJson.PLAIN.createObjectNode();
-                root.put(NatsCacheJson.TYPE_PROPERTY, CompositeCacheKey.class.getName());
+                ObjectNode root = typedJson.createObjectNode();
+                root.put(TYPE_PROPERTY, CompositeCacheKey.class.getName());
                 ArrayNode elements = root.putArray("keyElements");
                 for (Object element : composite.getKeyElements()) {
                     elements.add(typedNode(element));
                 }
-                return NatsCacheJson.PLAIN.writeValueAsBytes(root);
+                return typedJson.writeTree(root);
             }
             if (key instanceof DefaultCacheKey defaultKey) {
                 // DefaultCacheKey exposes no getter and has no no-arg constructor; encode it explicitly.
-                ObjectNode root = NatsCacheJson.PLAIN.createObjectNode();
-                root.put(NatsCacheJson.TYPE_PROPERTY, DefaultCacheKey.class.getName());
+                ObjectNode root = typedJson.createObjectNode();
+                root.put(TYPE_PROPERTY, DefaultCacheKey.class.getName());
                 root.put("cacheName", cacheNameOf(defaultKey));
-                return NatsCacheJson.PLAIN.writeValueAsBytes(root);
+                return typedJson.writeTree(root);
             }
-            // Everything else: the typed mapper embeds "@class" for POJOs and wraps Long values.
-            return typed.writeValueAsBytes(key);
+            // Everything else: the typed bridge embeds "@class" for POJOs and wraps Long values.
+            return typedJson.writeTree(typedJson.valueToTree(key));
         } catch (CacheKeyEncodingException e) {
             throw e;
-        } catch (Exception e) {
+        } catch (RuntimeException e) { // includes TypedJsonException; preserves the existing error contract
             throw new CacheKeyEncodingException(
                     "Cannot serialize cache key of class '" + key.getClass().getName() + "': " + e.getMessage(), e);
         }
@@ -119,9 +121,9 @@ public final class KeyCodec {
 
     private Object fromJson(byte[] json) {
         try {
-            JsonNode root = NatsCacheJson.PLAIN.readTree(json);
+            JsonNode root = typedJson.readTree(json);
             if (root.isObject()) {
-                String type = root.path(NatsCacheJson.TYPE_PROPERTY).asText(null);
+                String type = root.path(TYPE_PROPERTY).asText(null);
                 if (CompositeCacheKey.class.getName().equals(type)) {
                     JsonNode elements = root.path("keyElements");
                     Object[] array = new Object[elements.size()];
@@ -136,22 +138,22 @@ public final class KeyCodec {
                 }
             }
             // Plain values and typed POJOs: default typing drives reconstruction of the exact runtime class.
-            return typed.readValue(json, Object.class);
+            return typedJson.treeToValue(root);
         } catch (CacheKeyEncodingException e) {
             throw e;
-        } catch (Exception e) {
+        } catch (RuntimeException e) { // includes TypedJsonException; preserves the existing error contract
             throw new CacheKeyEncodingException("Cannot decode stored cache key: " + e.getMessage(), e);
         }
     }
 
-    /** Serializes an object with the typed mapper and parses the result into a plain tree node. */
-    private JsonNode typedNode(Object value) throws Exception {
-        return NatsCacheJson.PLAIN.readTree(typed.writeValueAsBytes(value));
+    /** Serializes an object with the typed bridge and parses the result into a plain tree node. */
+    private JsonNode typedNode(Object value) {
+        return typedJson.valueToTree(value);
     }
 
-    /** Re-serializes a tree node and deserializes it with the typed mapper to recover the exact runtime class. */
-    private Object typedValue(JsonNode node) throws Exception {
-        return typed.readValue(NatsCacheJson.PLAIN.writeValueAsBytes(node), Object.class);
+    /** Re-serializes a tree node and deserializes it with the typed bridge to recover the exact runtime class. */
+    private Object typedValue(JsonNode node) {
+        return typedJson.treeToValue(node);
     }
 
     /**

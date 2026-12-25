@@ -1,0 +1,350 @@
+package io.quarkiverse.nats.cache.runtime.codec;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * Direct tests of the typed JSON bridge through its public seam: plain-tree operations, typed value/tree conversion,
+ * the type allow-list trust boundary, and unchecked translation of Jackson failures.
+ */
+class TypedJsonTest {
+
+    // In an application the recorder allows the application's packages; here, the fixtures'.
+    private final CacheTypeAllowList fixtures = new CacheTypeAllowList(
+            Set.of(TypedJsonTest.class.getPackageName()), List.of());
+    private final TypedJson typedJson = TypedJson.create(fixtures);
+
+    public static final class Versioned {
+        private String name;
+
+        public Versioned() {
+        }
+
+        public Versioned(String name) {
+            this.name = name;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+    }
+
+    public static final class Customer {
+        private String name;
+        private List<Address> addresses;
+        private Map<String, Integer> scores;
+
+        public Customer() {
+        }
+
+        public Customer(String name, List<Address> addresses, Map<String, Integer> scores) {
+            this.name = name;
+            this.addresses = addresses;
+            this.scores = scores;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public List<Address> getAddresses() {
+            return addresses;
+        }
+
+        public void setAddresses(List<Address> addresses) {
+            this.addresses = addresses;
+        }
+
+        public Map<String, Integer> getScores() {
+            return scores;
+        }
+
+        public void setScores(Map<String, Integer> scores) {
+            this.scores = scores;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof Customer)) {
+                return false;
+            }
+            Customer customer = (Customer) o;
+            return Objects.equals(name, customer.name)
+                    && Objects.equals(addresses, customer.addresses)
+                    && Objects.equals(scores, customer.scores);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(name, addresses, scores);
+        }
+    }
+
+    public static final class Address {
+        private String street;
+        private int number;
+
+        public Address() {
+        }
+
+        public Address(String street, int number) {
+            this.street = street;
+            this.number = number;
+        }
+
+        public String getStreet() {
+            return street;
+        }
+
+        public void setStreet(String street) {
+            this.street = street;
+        }
+
+        public int getNumber() {
+            return number;
+        }
+
+        public void setNumber(int number) {
+            this.number = number;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof Address)) {
+                return false;
+            }
+            Address address = (Address) o;
+            return number == address.number && Objects.equals(street, address.street);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(street, number);
+        }
+    }
+
+    public record Point(int x, int y) {
+    }
+
+    public static final class NoDefaultCtor {
+        private final String v;
+
+        public NoDefaultCtor(String v) {
+            this.v = v;
+        }
+
+        public String getV() {
+            return v;
+        }
+    }
+
+    private static byte[] utf8(String json) {
+        return json.getBytes(StandardCharsets.UTF_8);
+    }
+
+    // --- plain-tree operations -------------------------------------------------
+
+    @Test
+    void plainTreesParseSerializeAndCreateNodes() {
+        byte[] json = utf8("{\"name\":\"n\",\"values\":[1,true,\"x\"]}");
+        JsonNode parsed = typedJson.readTree(json);
+        assertThat(parsed.path("name").asText()).isEqualTo("n");
+        assertThat(parsed.path("values")).hasSize(3);
+
+        assertThat(typedJson.readTree(typedJson.writeTree(parsed))).isEqualTo(parsed);
+
+        ObjectNode created = typedJson.createObjectNode();
+        created.put("k", "v");
+        created.putArray("a").add(1);
+        assertThat(typedJson.writeTree(created)).isEqualTo(utf8("{\"k\":\"v\",\"a\":[1]}"));
+    }
+
+    // --- typed conversions -----------------------------------------------------
+
+    @Test
+    void scalarsRoundTripWithTheirRuntimeTypes() {
+        for (Object value : List.of("text", 42, 42L, 1.5d, true, new BigDecimal("12.34"))) {
+            Object decoded = typedJson.treeToValue(typedJson.valueToTree(value));
+            assertThat(decoded).isEqualTo(value).isInstanceOf(value.getClass());
+        }
+    }
+
+    @Test
+    void finalPojosRoundTripWithExactRuntimeClassAndNestedValues() {
+        Customer customer = new Customer("Ada", List.of(new Address("Main", 1)),
+                Map.of("tier", 3));
+        Object decoded = typedJson.treeToValue(typedJson.valueToTree(customer));
+        assertThat(decoded).isInstanceOf(Customer.class).isEqualTo(customer);
+    }
+
+    @Test
+    void recordsRoundTrip() {
+        Point point = new Point(3, 4);
+        Object decoded = typedJson.treeToValue(typedJson.valueToTree(point));
+        assertThat(decoded).isInstanceOf(Point.class).isEqualTo(point);
+    }
+
+    @Test
+    void mutableAndImmutableCollectionsAndMapsRoundTrip() {
+        List<String> mutableList = new ArrayList<>(List.of("a", "b"));
+        List<String> immutableList = List.of("a", "b");
+        Set<String> mutableSet = new HashSet<>(List.of("x", "y"));
+        Set<String> immutableSet = Set.of("x", "y");
+        Map<String, Integer> mutableMap = new LinkedHashMap<>();
+        mutableMap.put("n", 1);
+        mutableMap.put("m", 2);
+        Map<String, Integer> immutableMap = Map.of("n", 1, "s", 2);
+
+        for (Object value : List.of(mutableList, immutableList, mutableSet, immutableSet,
+                mutableMap, immutableMap)) {
+            Object decoded = typedJson.treeToValue(typedJson.valueToTree(value));
+            assertThat(decoded).isEqualTo(value);
+            if (value instanceof List) {
+                assertThat(decoded).isInstanceOf(List.class);
+            } else if (value instanceof Set) {
+                assertThat(decoded).isInstanceOf(Set.class);
+            } else {
+                assertThat(decoded).isInstanceOf(Map.class);
+            }
+        }
+    }
+
+    @Test
+    void nestedCollectionsAndMapsKeepElementTypes() {
+        Map<String, Object> nested = new LinkedHashMap<>();
+        nested.put("points", List.of(new Point(1, 2), new Point(3, 4)));
+        nested.put("addresses", new ArrayList<>(List.of(new Address("Main", 1))));
+        nested.put("byName", new HashMap<>(Map.of("ada", new Customer("Ada", List.of(), Map.of()))));
+
+        Object decoded = typedJson.treeToValue(typedJson.valueToTree(nested));
+        assertThat(decoded).isEqualTo(nested);
+        List<?> points = (List<?>) ((Map<?, ?>) decoded).get("points");
+        assertThat(points.get(0)).isInstanceOf(Point.class);
+    }
+
+    @Test
+    void arraysKeepTheirComponentType() {
+        Customer[] customers = { new Customer("Ada", List.of(new Address("Main", 1)), Map.of()) };
+        Object decoded = typedJson.treeToValue(typedJson.valueToTree(customers));
+        assertThat(decoded).isInstanceOf(Customer[].class);
+        assertThat((Object[]) decoded).containsExactly(customers);
+    }
+
+    @Test
+    void javaTimeTypesRoundTrip() {
+        for (Object value : List.of(
+                LocalDate.of(2024, 5, 17),
+                LocalDateTime.of(2024, 5, 17, 10, 15, 30),
+                Instant.parse("2024-05-17T10:15:30Z"),
+                Duration.ofMinutes(90))) {
+            Object decoded = typedJson.treeToValue(typedJson.valueToTree(value));
+            assertThat(decoded).isEqualTo(value).isInstanceOf(value.getClass());
+        }
+    }
+
+    @Test
+    void nullRoundTripsAsANullTreeAndNullValue() {
+        JsonNode tree = typedJson.valueToTree(null);
+        assertThat(tree).isNotNull();
+        assertThat(tree.isNull()).isTrue();
+        assertThat(typedJson.treeToValue(tree)).isNull();
+    }
+
+    // --- type allow-list trust boundary ---------------------------------------
+
+    @Test
+    void foreignClassesAreRefused() {
+        JsonNode tree = typedJson.readTree(utf8("{\"@class\":\"com.example.Gadget\",\"x\":1}"));
+        assertThatThrownBy(() -> typedJson.treeToValue(tree))
+                .isInstanceOf(TypedJsonException.class);
+    }
+
+    @Test
+    void jdkSubPackagesAreRefused() {
+        JsonNode tree = typedJson.readTree(utf8("{\"@class\":\"java.util.logging.FileHandler\"}"));
+        assertThatThrownBy(() -> typedJson.treeToValue(tree))
+                .isInstanceOf(TypedJsonException.class);
+    }
+
+    @Test
+    void deniedArrayElementTypesAreRefused() {
+        JsonNode tree = typedJson.readTree(utf8("[\"[Lcom.example.Gadget;\",[]]"));
+        assertThatThrownBy(() -> typedJson.treeToValue(tree))
+                .isInstanceOf(TypedJsonException.class);
+    }
+
+    @Test
+    void unknownPropertiesAreIgnored() {
+        String json = "{\"@class\":\"" + Versioned.class.getName()
+                + "\",\"name\":\"n\",\"removedField\":42}";
+        Object decoded = typedJson.treeToValue(typedJson.readTree(utf8(json)));
+        assertThat(decoded).isInstanceOf(Versioned.class);
+        assertThat(((Versioned) decoded).getName()).isEqualTo("n");
+    }
+
+    @Test
+    void allowListsAreIsolatedPerTypedJsonInstance() {
+        TypedJson jdkOnly = TypedJson.create(new CacheTypeAllowList(Set.of(), List.of()));
+        JsonNode tree = typedJson.valueToTree(new Versioned("n"));
+
+        assertThat(typedJson.treeToValue(tree)).isInstanceOf(Versioned.class);
+        assertThatThrownBy(() -> jdkOnly.treeToValue(tree))
+                .isInstanceOf(TypedJsonException.class);
+        // Building the narrower bridge did not narrow the wider one.
+        assertThat(typedJson.treeToValue(tree)).isInstanceOf(Versioned.class);
+    }
+
+    // --- failure translation ---------------------------------------------------
+
+    @Test
+    void malformedJsonFailsAsTypedJsonException() {
+        assertThatThrownBy(() -> typedJson.readTree(utf8("{not json")))
+                .isInstanceOf(TypedJsonException.class)
+                .hasCauseInstanceOf(Exception.class);
+        assertThatThrownBy(() -> typedJson.readTree(new byte[] { 1, 2, 3 }))
+                .isInstanceOf(TypedJsonException.class);
+    }
+
+    @Test
+    void failedTypedConversionFailsAsTypedJsonException() {
+        assertThatThrownBy(() -> typedJson.treeToValue(typedJson.createObjectNode()))
+                .isInstanceOf(TypedJsonException.class);
+        String json = "{\"@class\":\"" + NoDefaultCtor.class.getName() + "\",\"v\":\"x\"}";
+        assertThatThrownBy(() -> typedJson.treeToValue(typedJson.readTree(utf8(json))))
+                .isInstanceOf(TypedJsonException.class);
+    }
+}

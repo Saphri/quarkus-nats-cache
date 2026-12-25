@@ -13,8 +13,9 @@ class CacheTypeAllowListTest {
 
     private final CacheTypeAllowList allowList = new CacheTypeAllowList(
             Set.of(CacheTypeAllowListTest.class.getPackageName()), List.of("org.example.allowed."));
-    private final KeyCodec keyCodec = new KeyCodec(allowList);
-    private final ValueCodec valueCodec = new ValueCodec(allowList);
+    private final TypedJson typedJson = TypedJson.create(allowList);
+    private final KeyCodec keyCodec = new KeyCodec(typedJson);
+    private final ValueCodec valueCodec = new ValueCodec(typedJson);
 
     public static final class Versioned {
         private String name;
@@ -76,7 +77,7 @@ class CacheTypeAllowListTest {
     void entriesWrittenByAnOlderClassVersionStillDecode() {
         // A field removed from a cached class must not make every old entry undecodable after a deploy.
         String data = "{\"@class\":\"" + Versioned.class.getName() + "\",\"name\":\"n\",\"removedField\":42}";
-        Object decoded = valueCodec.decode(envelope(data)).data();
+        Object decoded = valueCodec.decode(envelope(data));
         assertThat(decoded).isInstanceOf(Versioned.class);
         assertThat(((Versioned) decoded).getName()).isEqualTo("n");
     }
@@ -87,14 +88,16 @@ class CacheTypeAllowListTest {
         CacheTypeAllowList fixtures = new CacheTypeAllowList(Set.of(CacheTypeAllowListTest.class.getPackageName()),
                 List.of());
         CacheTypeAllowList jdkOnly = new CacheTypeAllowList(Set.of(), List.of());
-        byte[] payload = new ValueCodec(fixtures).encode(new Versioned());
+        TypedJson wideBridge = TypedJson.create(fixtures);
+        TypedJson narrowBridge = TypedJson.create(jdkOnly);
+        byte[] payload = new ValueCodec(wideBridge).encode(new Versioned());
 
-        assertThat(new ValueCodec(fixtures).decode(payload).data()).isInstanceOf(Versioned.class);
-        assertThatThrownBy(() -> new ValueCodec(jdkOnly).decode(payload))
+        assertThat(new ValueCodec(wideBridge).decode(payload)).isInstanceOf(Versioned.class);
+        assertThatThrownBy(() -> new ValueCodec(narrowBridge).decode(payload))
                 .isInstanceOf(CacheValueException.class)
                 .hasMessageContaining("denied");
         // ...and the other way round: building the narrower codec did not narrow the wider one.
-        assertThat(new ValueCodec(fixtures).decode(payload).data()).isInstanceOf(Versioned.class);
+        assertThat(new ValueCodec(wideBridge).decode(payload)).isInstanceOf(Versioned.class);
 
         assertThat(fixtures.isAllowed(Versioned.class.getName())).isTrue();
         assertThat(jdkOnly.isAllowed(Versioned.class.getName())).isFalse();
@@ -104,9 +107,9 @@ class CacheTypeAllowListTest {
 
     @Test
     void keyCodecsWithDifferentAllowListsDoNotShareTheirValidationMemo() {
-        KeyCodec wide = new KeyCodec(new CacheTypeAllowList(Set.of(CacheTypeAllowListTest.class.getPackageName()),
-                List.of()));
-        KeyCodec narrow = new KeyCodec(new CacheTypeAllowList(Set.of(), List.of()));
+        KeyCodec wide = new KeyCodec(TypedJson.create(new CacheTypeAllowList(
+                Set.of(CacheTypeAllowListTest.class.getPackageName()), List.of())));
+        KeyCodec narrow = new KeyCodec(TypedJson.create(new CacheTypeAllowList(Set.of(), List.of())));
         Versioned key = new Versioned();
         key.setName("k");
 
