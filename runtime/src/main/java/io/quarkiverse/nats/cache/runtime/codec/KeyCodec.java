@@ -36,9 +36,6 @@ public final class KeyCodec {
     /** NATS subject tokens are limited to 255 characters; KV keys must fit in one token. */
     public static final int MAX_ENCODED_KEY_LENGTH = 255;
 
-    /** Type-marker property name Jackson uses for default typing with {@code As.PROPERTY}. */
-    private static final String TYPE_PROPERTY = "@class";
-
     private final TypedJson typedJson;
 
     /** Key classes already proven reconstructable; per instance, since the answer depends on the allow-list. */
@@ -95,25 +92,25 @@ public final class KeyCodec {
                 // CompositeCacheKey has no no-arg constructor and its elements are heterogeneous, so it is
                 // encoded explicitly as a typed object whose "keyElements" array carries per-element type info.
                 ObjectNode root = typedJson.createObjectNode();
-                root.put(TYPE_PROPERTY, CompositeCacheKey.class.getName());
+                root.put(typedJson.typeProperty(), CompositeCacheKey.class.getName());
                 ArrayNode elements = root.putArray("keyElements");
                 for (Object element : composite.getKeyElements()) {
-                    elements.add(typedNode(element));
+                    elements.add(typedJson.valueToTree(element));
                 }
                 return typedJson.writeTree(root);
             }
             if (key instanceof DefaultCacheKey defaultKey) {
                 // DefaultCacheKey exposes no getter and has no no-arg constructor; encode it explicitly.
                 ObjectNode root = typedJson.createObjectNode();
-                root.put(TYPE_PROPERTY, DefaultCacheKey.class.getName());
+                root.put(typedJson.typeProperty(), DefaultCacheKey.class.getName());
                 root.put("cacheName", cacheNameOf(defaultKey));
                 return typedJson.writeTree(root);
             }
-            // Everything else: the typed bridge embeds "@class" for POJOs and wraps Long values.
-            return typedJson.writeTree(typedJson.valueToTree(key));
+            // Everything else: the typed bridge embeds the type marker for POJOs and wraps Long values.
+            return typedJson.valueToBytes(key);
         } catch (CacheKeyEncodingException e) {
             throw e;
-        } catch (RuntimeException e) { // includes TypedJsonException; preserves the existing error contract
+        } catch (TypedJsonException e) {
             throw new CacheKeyEncodingException(
                     "Cannot serialize cache key of class '" + key.getClass().getName() + "': " + e.getMessage(), e);
         }
@@ -123,13 +120,13 @@ public final class KeyCodec {
         try {
             JsonNode root = typedJson.readTree(json);
             if (root.isObject()) {
-                String type = root.path(TYPE_PROPERTY).asText(null);
+                String type = root.path(typedJson.typeProperty()).asText(null);
                 if (CompositeCacheKey.class.getName().equals(type)) {
                     JsonNode elements = root.path("keyElements");
                     Object[] array = new Object[elements.size()];
                     int i = 0;
                     for (JsonNode element : elements) {
-                        array[i++] = typedValue(element);
+                        array[i++] = typedJson.treeToValue(element);
                     }
                     return new CompositeCacheKey(array);
                 }
@@ -137,23 +134,11 @@ public final class KeyCodec {
                     return new DefaultCacheKey(root.path("cacheName").asText());
                 }
             }
-            // Plain values and typed POJOs: default typing drives reconstruction of the exact runtime class.
-            return typedJson.treeToValue(root);
-        } catch (CacheKeyEncodingException e) {
-            throw e;
-        } catch (RuntimeException e) { // includes TypedJsonException; preserves the existing error contract
+            // Plain values and typed POJOs: direct typed bytes preserve the exact stored format and runtime class.
+            return typedJson.valueFromBytes(json);
+        } catch (TypedJsonException e) {
             throw new CacheKeyEncodingException("Cannot decode stored cache key: " + e.getMessage(), e);
         }
-    }
-
-    /** Serializes an object with the typed bridge and parses the result into a plain tree node. */
-    private JsonNode typedNode(Object value) {
-        return typedJson.valueToTree(value);
-    }
-
-    /** Re-serializes a tree node and deserializes it with the typed bridge to recover the exact runtime class. */
-    private Object typedValue(JsonNode node) {
-        return typedJson.treeToValue(node);
     }
 
     /**

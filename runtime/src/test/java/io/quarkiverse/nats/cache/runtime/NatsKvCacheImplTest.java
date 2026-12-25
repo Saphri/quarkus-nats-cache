@@ -68,6 +68,23 @@ class NatsKvCacheImplTest {
     }
 
     @Test
+    void cachedNullResultSuppressesTheLoader() {
+        AtomicInteger loads = new AtomicInteger();
+        java.util.function.Function<String, String> loader = k -> {
+            loads.incrementAndGet();
+            return null;
+        };
+
+        assertThat(await(cache.<String, String> get("k", loader))).isNull();
+        assertThat(await(cache.<String, String> get("k", loader))).isNull();
+
+        assertThat(loads).hasValue(1);
+        assertThat(fake.entries).containsOnlyKeys(KEYS.encode("k"));
+        assertThat(fake.entries.values()).allSatisfy(
+                v -> assertThat(new String(v, StandardCharsets.UTF_8)).isEqualTo("{\"data\":null}"));
+    }
+
+    @Test
     void unreadableEntryIsPurgedBeforeItsReload() {
         String stored = KEYS.encode("k");
         fake.plantUnreadable(stored);

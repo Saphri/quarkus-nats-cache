@@ -54,6 +54,34 @@ public interface TypedJson {
     ObjectNode createObjectNode();
 
     /**
+     * Returns the JSON property name this bridge uses to carry stored type markers. Callers that build typed
+     * trees explicitly (for types Jackson cannot reconstruct on its own) use this instead of hardcoding it.
+     *
+     * @return the type-marker property name
+     */
+    String typeProperty();
+
+    /**
+     * Serializes a typed Java value directly to its stored JSON bytes, embedding the type information needed
+     * to restore its exact runtime class. Unlike the tree-based path this preserves the exact stored wire
+     * shape (for example {@code BigDecimal} scale) of values written before the bridge existed.
+     *
+     * @param value the value, possibly {@code null}
+     * @return the typed JSON bytes
+     * @throws TypedJsonException if the value cannot be serialized
+     */
+    byte[] valueToBytes(Object value);
+
+    /**
+     * Deserializes stored typed JSON bytes directly back into the typed Java value they encode.
+     *
+     * @param json the stored typed JSON bytes
+     * @return the decoded value, or {@code null} for JSON {@code null}
+     * @throws TypedJsonException if the bytes cannot be decoded or name a class refused by the type allow-list
+     */
+    Object valueFromBytes(byte[] json);
+
+    /**
      * Converts a typed Java value into a plain JSON tree, embedding the type information needed to restore
      * its exact runtime class.
      *

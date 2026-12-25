@@ -2,7 +2,6 @@ package io.quarkiverse.nats.cache.runtime.codec;
 
 import java.util.Objects;
 
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,11 +15,11 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
  *
  * <p>
  * Two mappers are kept deliberately separate because of a Jackson constraint: with default typing
- * ({@code EVERYTHING}, {@code As.PROPERTY}) enabled, tree operations such as {@code readTree} /
+ * ({@code EVERYTHING}, property-based via {@code @class}) enabled, tree operations such as {@code readTree} /
  * {@code valueToTree} fail — they deserialize into {@code JsonNode}, which Jackson then tries to resolve
  * as a typed subtype and rejects. Therefore:
  * <ul>
- * <li>the typed mapper embeds type info (class ids, {@code As.PROPERTY}) so that
+ * <li>the typed mapper embeds type info (class ids, property-based) so that
  * {@code readValue(json, Object.class)} reconstructs the exact runtime class despite generic erasure of
  * {@code Uni<V>}. It is used only for serializing/deserializing whole objects via
  * {@code writeValueAsBytes} / {@code readValue(..., Object.class)} — never for tree operations;</li>
@@ -51,6 +50,9 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
  */
 @SuppressWarnings("deprecation") // DefaultTyping.EVERYTHING: see class javadoc for the verified rationale
 final class JacksonTypedJson implements TypedJson {
+
+    /** The property name used for stored type markers with property-based default typing. */
+    private static final String TYPE_PROPERTY = "@class";
 
     /** Plain mapper: structural JSON without default typing; never reconfigured. */
     private final ObjectMapper plain = new ObjectMapper();
@@ -87,6 +89,29 @@ final class JacksonTypedJson implements TypedJson {
     }
 
     @Override
+    public String typeProperty() {
+        return TYPE_PROPERTY;
+    }
+
+    @Override
+    public byte[] valueToBytes(Object value) {
+        try {
+            return typed.writeValueAsBytes(value);
+        } catch (Exception e) {
+            throw new TypedJsonException(e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public Object valueFromBytes(byte[] json) {
+        try {
+            return typed.readValue(json, Object.class);
+        } catch (Exception e) {
+            throw new TypedJsonException(e.getMessage(), e);
+        }
+    }
+
+    @Override
     public JsonNode valueToTree(Object value) {
         try {
             return plain.readTree(typed.writeValueAsBytes(value));
@@ -106,10 +131,10 @@ final class JacksonTypedJson implements TypedJson {
 
     private static ObjectMapper typedMapper(CacheTypeAllowList allowList) {
         ObjectMapper mapper = JsonMapper.builder()
-                .activateDefaultTyping(
+                .activateDefaultTypingAsProperty(
                         allowList.validator(),
                         ObjectMapper.DefaultTyping.EVERYTHING,
-                        JsonTypeInfo.As.PROPERTY)
+                        TYPE_PROPERTY)
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .build();

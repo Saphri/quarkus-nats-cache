@@ -3,6 +3,10 @@ package io.quarkiverse.nats.cache.runtime.codec;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
 import org.junit.jupiter.api.Test;
 
 import io.quarkus.cache.CompositeCacheKey;
@@ -129,6 +133,35 @@ class KeyCodecTest {
         }
     }
 
+    public static final class ScaledKey {
+        private BigDecimal amount;
+
+        public ScaledKey() {
+        }
+
+        public ScaledKey(BigDecimal amount) {
+            this.amount = amount;
+        }
+
+        public BigDecimal getAmount() {
+            return amount;
+        }
+
+        public void setAmount(BigDecimal amount) {
+            this.amount = amount;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof ScaledKey && java.util.Objects.equals(amount, ((ScaledKey) o).amount);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hashCode(amount);
+        }
+    }
+
     /** Not reconstructable by Jackson: no no-arg constructor and no creator. */
     public static final class NoDefaultCtor {
         private final String v;
@@ -167,6 +200,41 @@ class KeyCodecTest {
         assertThat(encodedLong).isNotEqualTo(encodedInt);
         assertThat(codec.decode(encodedInt)).isInstanceOf(Integer.class);
         assertThat(codec.decode(encodedLong)).isInstanceOf(Long.class);
+    }
+
+    @Test
+    void bigDecimalKeysPreserveStoredFormatAndScale() {
+        BigDecimal key = new BigDecimal("1.50");
+        // Literal produced by the pre-bridge KeyCodec's direct typed serialization of BigDecimal("1.50").
+        String oldStored = "WyJqYXZhLm1hdGguQmlnRGVjaW1hbCIsMS41MF0";
+
+        assertThat(codec.encode(key)).isEqualTo(oldStored);
+
+        Object decoded = codec.decode(oldStored);
+        assertThat(decoded).isInstanceOf(BigDecimal.class).isEqualTo(key);
+        assertThat(((BigDecimal) decoded).scale()).isEqualTo(2);
+    }
+
+    @Test
+    void pojoKeysPreserveBigDecimalScaleInStoredJson() {
+        ScaledKey key = new ScaledKey(new BigDecimal("1.50"));
+        String encoded = codec.encode(key);
+
+        String json = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
+        assertThat(json).isEqualTo("{\"@class\":\"" + ScaledKey.class.getName()
+                + "\",\"amount\":[\"java.math.BigDecimal\",1.50]}");
+
+        Object decoded = codec.decode(encoded);
+        assertThat(decoded).isInstanceOf(ScaledKey.class).isEqualTo(key);
+        assertThat(((ScaledKey) decoded).getAmount().scale()).isEqualTo(2);
+    }
+
+    @Test
+    void equalKeyInstancesEncodeDeterministically() {
+        assertThat(codec.encode(new Point(1, 2))).isEqualTo(codec.encode(new Point(1, 2)));
+        assertThat(codec.encode(new String("same"))).isEqualTo(codec.encode(new String("same")));
+        assertThat(codec.encode(new ScaledKey(new BigDecimal("1.50"))))
+                .isEqualTo(codec.encode(new ScaledKey(new BigDecimal("1.50"))));
     }
 
     @Test

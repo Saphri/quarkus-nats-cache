@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.POJONode;
 
 /**
  * Direct tests of the typed JSON bridge through its public seam: plain-tree operations, typed value/tree conversion,
@@ -172,6 +173,13 @@ class TypedJsonTest {
         }
     }
 
+    /** Serialization fails deterministically because its property getter throws. */
+    public static final class Unserializable {
+        public String getBoom() {
+            throw new IllegalStateException("boom");
+        }
+    }
+
     private static byte[] utf8(String json) {
         return json.getBytes(StandardCharsets.UTF_8);
     }
@@ -191,6 +199,29 @@ class TypedJsonTest {
         created.put("k", "v");
         created.putArray("a").add(1);
         assertThat(typedJson.writeTree(created)).isEqualTo(utf8("{\"k\":\"v\",\"a\":[1]}"));
+    }
+
+    @Test
+    void typedBytesRoundTripAndPreserveBigDecimalScale() {
+        BigDecimal value = new BigDecimal("1.50");
+        byte[] bytes = typedJson.valueToBytes(value);
+        assertThat(new String(bytes, StandardCharsets.UTF_8))
+                .isEqualTo("[\"java.math.BigDecimal\",1.50]");
+
+        Object decoded = typedJson.valueFromBytes(bytes);
+        assertThat(decoded).isInstanceOf(BigDecimal.class).isEqualTo(value);
+        assertThat(((BigDecimal) decoded).scale()).isEqualTo(2);
+
+        Customer customer = new Customer("Ada", List.of(new Address("Main", 1)), Map.of("tier", 3));
+        assertThat(typedJson.valueFromBytes(typedJson.valueToBytes(customer))).isEqualTo(customer);
+        assertThat(typedJson.valueFromBytes(typedJson.valueToBytes(null))).isNull();
+    }
+
+    @Test
+    void typePropertyIsTheStoredTypeMarker() {
+        assertThat(typedJson.typeProperty()).isEqualTo("@class");
+        JsonNode tree = typedJson.valueToTree(new Versioned("n"));
+        assertThat(tree.path(typedJson.typeProperty()).asText()).isEqualTo(Versioned.class.getName());
     }
 
     // --- typed conversions -----------------------------------------------------
@@ -346,5 +377,26 @@ class TypedJsonTest {
         String json = "{\"@class\":\"" + NoDefaultCtor.class.getName() + "\",\"v\":\"x\"}";
         assertThatThrownBy(() -> typedJson.treeToValue(typedJson.readTree(utf8(json))))
                 .isInstanceOf(TypedJsonException.class);
+    }
+
+    @Test
+    void serializationAndTreeFailuresFailAsTypedJsonException() {
+        Unserializable unserializable = new Unserializable();
+
+        assertThatThrownBy(() -> typedJson.valueToBytes(unserializable))
+                .isInstanceOf(TypedJsonException.class)
+                .hasCauseInstanceOf(Exception.class);
+        assertThatThrownBy(() -> typedJson.valueFromBytes(utf8("{not json")))
+                .isInstanceOf(TypedJsonException.class)
+                .hasCauseInstanceOf(Exception.class);
+        assertThatThrownBy(() -> typedJson.valueToTree(unserializable))
+                .isInstanceOf(TypedJsonException.class)
+                .hasCauseInstanceOf(Exception.class);
+
+        ObjectNode withUnserializable = typedJson.createObjectNode();
+        withUnserializable.set("bad", new POJONode(unserializable));
+        assertThatThrownBy(() -> typedJson.writeTree(withUnserializable))
+                .isInstanceOf(TypedJsonException.class)
+                .hasCauseInstanceOf(Exception.class);
     }
 }
