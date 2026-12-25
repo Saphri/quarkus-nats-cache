@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
@@ -30,11 +31,12 @@ import tools.jackson.databind.node.ObjectNode;
  * prevents metadata from being interpreted as a type id while parsing structural nodes.
  *
  * <p>
- * Jackson 3 removed the {@code EVERYTHING} default-typing mode. A small Jackson 3 resolver-builder extension
- * restores the required all-types behavior using its supported type-resolver API. This is necessary because cache
- * values have no declared Java return type at read time: final POJOs, records, scalars, and immutable collection
- * implementations all need their runtime type retained. Stored type names are resolved only through the
- * application's {@link CacheTypeAllowList}.
+ * Jackson 3 removed the {@code EVERYTHING} default-typing mode. {@link AllTypesResolverBuilder} restores the
+ * required all-types behavior by extending {@code tools.jackson.databind.jsontype.impl.DefaultTypeResolverBuilder}
+ * (an implementation package, not a public type-resolver API) and overriding {@code useForType} to return
+ * {@code true} for every type. This is necessary because cache values have no declared Java return type at read
+ * time: final POJOs, records, scalars, and immutable collection implementations all need their runtime type
+ * retained. Stored type names are resolved only through the application's {@link CacheTypeAllowList}.
  */
 final class JacksonTypedJson implements TypedJson {
 
@@ -130,6 +132,8 @@ final class JacksonTypedJson implements TypedJson {
     public JsonNode valueToTree(Object value) {
         try {
             return plain.readTree(valueToBytes(value));
+        } catch (TypedJsonException e) {
+            throw e;
         } catch (Exception e) {
             throw new TypedJsonException(e.getMessage(), e);
         }
@@ -139,6 +143,8 @@ final class JacksonTypedJson implements TypedJson {
     public Object treeToValue(JsonNode tree) {
         try {
             return valueFromBytes(plain.writeValueAsBytes(tree));
+        } catch (TypedJsonException e) {
+            throw e;
         } catch (Exception e) {
             throw new TypedJsonException(e.getMessage(), e);
         }
@@ -157,27 +163,30 @@ final class JacksonTypedJson implements TypedJson {
     /** Jackson 3 decodes JDK immutable collection implementations through mutable collection deserializers. */
     private static Object restoreCollectionRuntimeType(String typeName, Object value) {
         if (typeName.startsWith("java.util.ImmutableCollections$List") && value instanceof List<?> list) {
-            try {
-                return List.copyOf(list);
-            } catch (NullPointerException e) {
-                return Collections.unmodifiableList(new ArrayList<>(list));
-            }
+            return copyOrUnmodifiable(() -> List.copyOf(list),
+                    () -> Collections.unmodifiableList(new ArrayList<>(list)));
         }
         if (typeName.startsWith("java.util.ImmutableCollections$Set") && value instanceof Set<?> set) {
-            try {
-                return Set.copyOf(set);
-            } catch (NullPointerException e) {
-                return Collections.unmodifiableSet(new LinkedHashSet<>(set));
-            }
+            return copyOrUnmodifiable(() -> Set.copyOf(set),
+                    () -> Collections.unmodifiableSet(new LinkedHashSet<>(set)));
         }
         if (typeName.startsWith("java.util.ImmutableCollections$Map") && value instanceof Map<?, ?> map) {
-            try {
-                return Map.copyOf(map);
-            } catch (NullPointerException e) {
-                return Collections.unmodifiableMap(new LinkedHashMap<>(map));
-            }
+            return copyOrUnmodifiable(() -> Map.copyOf(map),
+                    () -> Collections.unmodifiableMap(new LinkedHashMap<>(map)));
         }
         return value;
+    }
+
+    /**
+     * Returns {@code copy}'s result, falling back to {@code unmodifiable} when the immutable copy rejects a
+     * {@code null} element or entry (the {@code copyOf} factories do; the unmodifiable wrappers do not).
+     */
+    private static <T> T copyOrUnmodifiable(Supplier<T> copy, Supplier<T> unmodifiable) {
+        try {
+            return copy.get();
+        } catch (NullPointerException e) {
+            return unmodifiable.get();
+        }
     }
 
     private static ObjectMapper typedMapper(CacheTypeAllowList allowList) {

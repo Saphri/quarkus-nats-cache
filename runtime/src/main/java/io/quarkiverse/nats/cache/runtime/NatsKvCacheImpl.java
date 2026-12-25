@@ -89,11 +89,8 @@ public class NatsKvCacheImpl extends AbstractCache implements Cache {
         return doGet(key, k -> loadSync(key, valueLoader), null);
     }
 
-    /**
-     * Per-item expiration variant (design D6). The signature matches the upstream Quarkus {@code Cache} interface
-     * exactly so that this method becomes an override as soon as the interface ships these methods; on older
-     * Quarkus versions it is a plain extension method.
-     */
+    /** Per-item expiration variant (design D6). */
+    @Override
     public <K, V> Uni<V> get(K key, Function<K, V> valueLoader, Duration expiresAfter) {
         Objects.requireNonNull(valueLoader, "valueLoader must not be null");
         return doGet(key, k -> loadSync(key, valueLoader), messageTtlOf(expiresAfter));
@@ -106,6 +103,7 @@ public class NatsKvCacheImpl extends AbstractCache implements Cache {
     }
 
     /** Per-item expiration variant (design D6). See {@link #get(Object, Function, Duration)}. */
+    @Override
     public <K, V> Uni<V> getAsync(K key, Function<K, Uni<V>> valueLoader, Duration expiresAfter) {
         Objects.requireNonNull(valueLoader, "valueLoader must not be null");
         return doGet(key, valueLoader::apply, messageTtlOf(expiresAfter));

@@ -9,10 +9,15 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicMarkableReference;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.atomic.AtomicStampedReference;
 
 import io.quarkus.cache.CompositeCacheKey;
 import io.quarkus.cache.DefaultCacheKey;
@@ -199,6 +204,13 @@ public final class KeyCodec {
         roundTripValidated.put(elementClass, Boolean.TRUE);
     }
 
+    /**
+     * Deliberately not memoized, unlike {@link #validateRoundTrip(Object, byte[])}: round-trip
+     * reconstructability is a property of the key's class, so it can be cached per class, but deterministic
+     * shape depends on the runtime contents of this particular instance. A field declared as {@code Set} or
+     * {@code Map} (or wrapped in an {@code Optional} / {@code AtomicReference}) may hold a {@code LinkedHashSet}
+     * in one instance and a {@code HashSet} in another, so every encode must walk the instance graph.
+     */
     private void validateDeterministicShape(Object value, IdentityHashMap<Object, Boolean> visited) {
         if (value == null || isScalar(value.getClass()) || visited.put(value, Boolean.TRUE) != null) {
             return;
@@ -239,6 +251,38 @@ public final class KeyCodec {
             for (int i = 0; i < Array.getLength(value); i++) {
                 validateDeterministicShape(Array.get(value, i), visited);
             }
+            return;
+        }
+        // JDK wrappers can hold a collection whose iteration order matters, so descend into them instead of
+        // treating every java.* type as opaque. Other JDK types (dates, numbers, URIs, ...) hold no nested
+        // collections and fall through to the early exit below.
+        if (value instanceof Optional<?> optional) {
+            if (optional.isPresent()) {
+                validateDeterministicShape(optional.get(), visited);
+            }
+            return;
+        }
+        if (value instanceof AtomicReference<?> reference) {
+            validateDeterministicShape(reference.get(), visited);
+            return;
+        }
+        if (value instanceof AtomicReferenceArray<?> referenceArray) {
+            for (int i = 0; i < referenceArray.length(); i++) {
+                validateDeterministicShape(referenceArray.get(i), visited);
+            }
+            return;
+        }
+        if (value instanceof AtomicStampedReference<?> stamped) {
+            validateDeterministicShape(stamped.getReference(), visited);
+            return;
+        }
+        if (value instanceof AtomicMarkableReference<?> markable) {
+            validateDeterministicShape(markable.getReference(), visited);
+            return;
+        }
+        if (value instanceof Map.Entry<?, ?> entry) {
+            validateDeterministicShape(entry.getKey(), visited);
+            validateDeterministicShape(entry.getValue(), visited);
             return;
         }
 

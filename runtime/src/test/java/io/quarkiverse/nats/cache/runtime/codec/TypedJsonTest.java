@@ -436,6 +436,21 @@ class TypedJsonTest {
     }
 
     @Test
+    void treeConversionsDoNotDoubleWrapTypedJsonExceptions() {
+        // valueToTree / treeToValue delegate to valueToBytes / valueFromBytes, which already translate
+        // failures into TypedJsonException; the outer method must preserve that exception rather than
+        // wrapping it in a second TypedJsonException.
+        assertThatThrownBy(() -> typedJson.valueToTree(new Unserializable()))
+                .isInstanceOf(TypedJsonException.class)
+                .satisfies(e -> assertThat(e.getCause()).isNotInstanceOf(TypedJsonException.class));
+
+        JsonNode foreign = typedJson.readTree(utf8("{\"@class\":\"com.example.Gadget\",\"x\":1}"));
+        assertThatThrownBy(() -> typedJson.treeToValue(foreign))
+                .isInstanceOf(TypedJsonException.class)
+                .satisfies(e -> assertThat(e.getCause()).isNotInstanceOf(TypedJsonException.class));
+    }
+
+    @Test
     void serializationAndTreeFailuresFailAsTypedJsonException() {
         Unserializable unserializable = new Unserializable();
 
