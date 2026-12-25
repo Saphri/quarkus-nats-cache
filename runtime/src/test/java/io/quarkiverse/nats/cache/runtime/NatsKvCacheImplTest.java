@@ -17,6 +17,8 @@ import io.quarkiverse.nats.cache.runtime.codec.TypedJson;
 import io.quarkiverse.nats.cache.runtime.codec.ValueCodec;
 import io.quarkus.cache.CacheException;
 import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.helpers.test.UniAssertSubscriber;
+import io.smallrye.mutiny.subscription.UniEmitter;
 
 /**
  * Behaviour of the cache policy against an in-memory {@link FakeKvBucket}: fail-open reads and writes, create-only
@@ -93,8 +95,8 @@ class NatsKvCacheImplTest {
 
     @Test
     void concurrentMissesShareOneLoaderAndStorePipeline() {
-        java.util.concurrent.atomic.AtomicInteger loads = new java.util.concurrent.atomic.AtomicInteger();
-        io.smallrye.mutiny.subscription.UniEmitter<? super String>[] emitter = new io.smallrye.mutiny.subscription.UniEmitter[1];
+        AtomicInteger loads = new AtomicInteger();
+        UniEmitter<? super String>[] emitter = new UniEmitter[1];
 
         java.util.function.Function<String, Uni<String>> loader = k -> {
             loads.incrementAndGet();
@@ -103,10 +105,10 @@ class NatsKvCacheImplTest {
         Uni<String> first = cache.getAsync("hot", loader);
         Uni<String> second = cache.getAsync("hot", loader);
 
-        io.smallrye.mutiny.helpers.test.UniAssertSubscriber<String> firstSubscriber = first.subscribe()
-                .withSubscriber(io.smallrye.mutiny.helpers.test.UniAssertSubscriber.create());
-        io.smallrye.mutiny.helpers.test.UniAssertSubscriber<String> secondSubscriber = second.subscribe()
-                .withSubscriber(io.smallrye.mutiny.helpers.test.UniAssertSubscriber.create());
+        UniAssertSubscriber<String> firstSubscriber = first.subscribe()
+                .withSubscriber(UniAssertSubscriber.create());
+        UniAssertSubscriber<String> secondSubscriber = second.subscribe()
+                .withSubscriber(UniAssertSubscriber.create());
 
         emitter[0].complete("value");
         firstSubscriber.awaitItem(Duration.ofSeconds(5)).assertItem("value");

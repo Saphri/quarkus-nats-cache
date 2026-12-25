@@ -55,7 +55,6 @@ class StampedeProtectionTest {
 
         b[0].complete("b-value");
         second.awaitItem(Duration.ofSeconds(5)).assertItem("b-value");
-        assertThat(first).isNotNull();
 
         a[0].complete("a-value");
         first.awaitItem(Duration.ofSeconds(5)).assertItem("a-value");
