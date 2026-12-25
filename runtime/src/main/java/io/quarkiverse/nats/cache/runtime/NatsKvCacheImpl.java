@@ -1,11 +1,9 @@
 package io.quarkiverse.nats.cache.runtime;
 
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -29,7 +27,7 @@ import io.smallrye.mutiny.Uni;
  * Read path: {@code get}/{@code getAsync} first read the entry for the encoded key; a miss falls through to the
  * value loader. The read path fails open: an unreadable entry or an unreachable server also falls through to the
  * loader, and a failed write still returns the loaded value.
- * Concurrent loads of the same key share a single loader execution via the in-flight map (design D3). The loaded
+ * Concurrent loads of the same key share a single loader execution via {@link StampedeProtection} (design D3). The loaded
  * value is stored with the universal envelope ({@code {data}}), so cached {@code null} results round-trip
  * losslessly.
  *
@@ -65,11 +63,8 @@ public class NatsKvCacheImpl extends AbstractCache implements Cache {
     /** Longest per-message TTL the KV client accepts (whole seconds as an {@code int}). */
     private static final Duration MAX_TTL = Duration.ofSeconds(Integer.MAX_VALUE);
 
-    /**
-     * In-flight loader per encoded key (design D3): concurrent loads of the same key share one execution.
-     * Keyed by the <em>encoded</em> key so that distinct keys with equal {@code toString()} never collide.
-     */
-    private final Map<String, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
+    /** Coalesces concurrent loads of the same encoded key for this cache instance (design D3). */
+    private final StampedeProtection stampedeProtection = new StampedeProtection();
 
     /** Memoized bucket provisioning result (design D7); cleared on failure so the next operation retries. */
     private volatile CompletableFuture<Void> bucketReady;
@@ -189,33 +184,11 @@ public class NatsKvCacheImpl extends AbstractCache implements Cache {
         return expiresAfter.compareTo(MAX_TTL) > 0 ? MAX_TTL : expiresAfter;
     }
 
-    // ------------------------------------------------------------------ stampede protection (design D3)
+    // ------------------------------------------------------------------ load-and-store pipeline (design D3)
 
     private <K, V> Uni<V> loadAndStore(K key, String encoded, Function<K, Uni<V>> loader, Duration messageTtl) {
-        return Uni.createFrom().deferred(() -> {
-            CompletableFuture<Object> pending = new CompletableFuture<>();
-            CompletableFuture<Object> shared = inFlight.putIfAbsent(encoded, pending);
-            if (shared == null) {
-                // Winner: run load → store detached from any caller's subscription, so that cancelling one caller
-                // (client disconnect, upstream timeout) never cancels the shared load or strands the waiters.
-                // The map entry is removed before the future settles, so a settled future is never handed out.
-                shared = pending;
-                Uni.createFrom().deferred(() -> loader.apply(key))
-                        .flatMap(value -> store(encoded, value, messageTtl))
-                        .subscribe().with(
-                                value -> {
-                                    inFlight.remove(encoded, pending);
-                                    pending.complete(value); // may be null (cached-null): waiters get a null item
-                                },
-                                failure -> {
-                                    inFlight.remove(encoded, pending);
-                                    pending.completeExceptionally(failure);
-                                });
-            }
-            // Every caller (winner included) awaits a copy: Mutiny cancels the CompletableFuture it subscribes to
-            // when the subscriber cancels, and that must only ever affect this caller.
-            return Uni.createFrom().completionStage(shared.copy()).map(o -> (V) o);
-        });
+        return stampedeProtection.load(encoded, () -> Uni.createFrom().deferred(() -> loader.apply(key))
+                .flatMap(value -> store(encoded, value, messageTtl)));
     }
 
     /**
