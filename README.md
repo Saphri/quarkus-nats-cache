@@ -321,6 +321,10 @@ Native-image verification (requires GraalVM or Mandrel with `native-image` on th
 ./mvnw -pl integration-tests verify -Dnative          # build the native executable + run the IT suite
 ```
 
+## Release policy
+
+The Quarkus 3.40.x maintenance and Quarkus 4 artifact version sequences, maintenance scope, and current publishing prerequisites are documented in the [release policy](docs/release-policy.md).
+
 ## Project layout
 
 | Module | Purpose |
