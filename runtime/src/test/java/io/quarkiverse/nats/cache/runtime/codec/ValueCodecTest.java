@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test;
 class ValueCodecTest {
 
     // In an application the recorder allows the application's packages; here, the fixtures'.
-    private final ValueCodec codec = new ValueCodec(
-            new CacheTypeAllowList(java.util.Set.of(ValueCodecTest.class.getPackageName()), java.util.Set.of()));
+    private final ValueCodec codec = new ValueCodec(TypedJson.create(
+            new CacheTypeAllowList(java.util.Set.of(ValueCodecTest.class.getPackageName()), java.util.Set.of())));
 
     public static final class Order {
         private String id;
@@ -107,28 +107,28 @@ class ValueCodecTest {
     @Test
     void pojoValuesPreserveExactRuntimeClass() {
         Order order = new Order("o-1", List.of(new Item("sku-1", 2), new Item("sku-2", 5)));
-        ValueCodec.Envelope env = codec.decode(codec.encode(order));
-        assertThat(env.data()).isInstanceOf(Order.class).isEqualTo(order);
+        Object decoded = codec.decode(codec.encode(order));
+        assertThat(decoded).isInstanceOf(Order.class).isEqualTo(order);
         // nested elements keep their concrete types
-        List<?> items = ((Order) env.data()).getItems();
+        List<?> items = ((Order) decoded).getItems();
         assertThat(items.get(0)).isInstanceOf(Item.class);
     }
 
     @Test
     void scalarAndCollectionValuesRoundTrip() {
-        assertThat(codec.decode(codec.encode("hello")).data()).isEqualTo("hello");
-        assertThat(codec.decode(codec.encode(42)).data()).isEqualTo(42).isInstanceOf(Integer.class);
-        assertThat(codec.decode(codec.encode(42L)).data()).isInstanceOf(Long.class);
-        assertThat(codec.decode(codec.encode(1.5d)).data()).isEqualTo(1.5d);
-        assertThat(codec.decode(codec.encode(Boolean.FALSE)).data()).isEqualTo(Boolean.FALSE);
+        assertThat(codec.decode(codec.encode("hello"))).isEqualTo("hello");
+        assertThat(codec.decode(codec.encode(42))).isEqualTo(42).isInstanceOf(Integer.class);
+        assertThat(codec.decode(codec.encode(42L))).isInstanceOf(Long.class);
+        assertThat(codec.decode(codec.encode(1.5d))).isEqualTo(1.5d);
+        assertThat(codec.decode(codec.encode(Boolean.FALSE))).isEqualTo(Boolean.FALSE);
 
         List<String> list = List.of("a", "b");
-        assertThat(codec.decode(codec.encode(list)).data()).isEqualTo(list);
+        assertThat(codec.decode(codec.encode(list))).isEqualTo(list);
 
         Map<String, Object> map = new java.util.LinkedHashMap<>();
         map.put("n", 1);
         map.put("s", "x");
-        assertThat(codec.decode(codec.encode(map)).data()).isEqualTo(map);
+        assertThat(codec.decode(codec.encode(map))).isEqualTo(map);
     }
 
     @Test
@@ -138,8 +138,7 @@ class ValueCodecTest {
         Map<String, Object> value = new java.util.LinkedHashMap<>();
         value.put("data", "x");
         value.put("other", 123L);
-        ValueCodec.Envelope env = codec.decode(codec.encode(value));
-        assertThat(env.data()).isEqualTo(value);
+        assertThat(codec.decode(codec.encode(value))).isEqualTo(value);
     }
 
     // --- null sentinel ---------------------------------------------------------
@@ -150,8 +149,7 @@ class ValueCodecTest {
         String json = new String(payload, java.nio.charset.StandardCharsets.UTF_8);
         assertThat(json).contains("\"data\":null");
 
-        ValueCodec.Envelope env = codec.decode(payload);
-        assertThat(env.data()).isNull();
+        assertThat(codec.decode(payload)).isNull();
     }
 
     // --- unknown / legacy payloads ---------------------------------------------

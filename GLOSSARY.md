@@ -27,9 +27,9 @@ foreign bucket contents.
 _Avoid_: payload, wrapper, format, schema
 
 **Typed JSON bridge**:
-The one conversion point between cached Java keys and values and the plain JSON trees from which **encoded
+The one conversion point (`TypedJson`) between cached Java keys and values and the plain JSON trees from which **encoded
 key**s and **envelope**s are built; stored type names are admitted only through the **type allow-list**.
-_Avoid_: JSON codec, mapper bridge, NatsCacheJson
+_Avoid_: JSON codec, mapper bridge
 
 **Cached-null result**:
 An entry deliberately storing "this key resolves to nothing", so the loader is not run again for it.

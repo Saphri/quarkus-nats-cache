@@ -146,7 +146,7 @@ public class NatsKvCacheImpl extends AbstractCache implements Cache {
         if (read.isHit()) {
             try {
                 // null = cached-null result → suppresses the loader; unchecked: V is the caller's static type
-                return Uni.createFrom().item((V) valueCodec.decode(read.payload()).data());
+                return Uni.createFrom().item((V) valueCodec.decode(read.payload()));
             } catch (CacheValueException e) {
                 read = ReadEntry.unreadable();
                 unreadableCause = e.toString();
