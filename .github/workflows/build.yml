@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "main"
+      - "3.40.x"
     paths-ignore:
       - '.gitignore'
       - 'CODEOWNERS'
@@ -13,6 +14,9 @@ on:
       - '*.txt'
       - '.all-contributorsrc'
   pull_request:
+    branches:
+      - "main"
+      - "3.40.x"
     paths-ignore:
       - '.gitignore'
       - 'CODEOWNERS'
@@ -49,11 +53,12 @@ jobs:
         if: startsWith(matrix.os, 'windows')
 
       - uses: actions/checkout@v7
-      - name: Set up JDK 17
+      - name: Set up JDK
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          # PRs use the base branch; pushes use the branch ref.
+          java-version: ${{ (github.base_ref == 'main' || github.ref_name == 'main') && '21' || '17' }}
           cache: 'maven'
 
       - name: Build with Maven
