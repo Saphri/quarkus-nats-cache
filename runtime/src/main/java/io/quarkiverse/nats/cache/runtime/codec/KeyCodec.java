@@ -1,9 +1,17 @@
 package io.quarkiverse.nats.cache.runtime.codec;
 
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Base64;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.quarkus.cache.CompositeCacheKey;
@@ -27,7 +35,8 @@ import tools.jackson.databind.node.ObjectNode;
  * <ul>
  * <li>keys whose class is not reconstructable by Jackson are rejected at store time with an error naming
  * the offending class (validated once per class, then memoized);</li>
- * <li>encoded keys longer than {@link #MAX_ENCODED_KEY_LENGTH} characters are rejected at store time.</li>
+ * <li>encoded keys longer than {@link #MAX_ENCODED_KEY_LENGTH} characters are rejected at store time;</li>
+ * <li>unordered sets and maps are rejected, including when nested in composite keys or key objects.</li>
  * </ul>
  */
 public final class KeyCodec {
@@ -56,6 +65,7 @@ public final class KeyCodec {
      */
     public String encode(Object key) {
         Objects.requireNonNull(key, "cache keys must not be null");
+        validateDeterministicShape(key, new IdentityHashMap<>());
         byte[] json = toJson(key);
         String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(json);
         if (encoded.length() > MAX_ENCODED_KEY_LENGTH) {
@@ -187,6 +197,88 @@ public final class KeyCodec {
                     e);
         }
         roundTripValidated.put(elementClass, Boolean.TRUE);
+    }
+
+    private void validateDeterministicShape(Object value, IdentityHashMap<Object, Boolean> visited) {
+        if (value == null || isScalar(value.getClass()) || visited.put(value, Boolean.TRUE) != null) {
+            return;
+        }
+
+        if (value instanceof CompositeCacheKey composite) {
+            for (Object element : composite.getKeyElements()) {
+                validateDeterministicShape(element, visited);
+            }
+            return;
+        }
+        if (value instanceof Map<?, ?> map) {
+            if (!(map instanceof LinkedHashMap<?, ?>) && !(map instanceof SortedMap<?, ?>)) {
+                throw unorderedCollection(value, "Map", "LinkedHashMap or SortedMap");
+            }
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                validateDeterministicShape(entry.getKey(), visited);
+                validateDeterministicShape(entry.getValue(), visited);
+            }
+            return;
+        }
+        if (value instanceof Set<?> set) {
+            if (!(set instanceof LinkedHashSet<?>) && !(set instanceof SortedSet<?>)) {
+                throw unorderedCollection(value, "Set", "LinkedHashSet or SortedSet");
+            }
+            for (Object element : set) {
+                validateDeterministicShape(element, visited);
+            }
+            return;
+        }
+        if (value instanceof Iterable<?> iterable) {
+            for (Object element : iterable) {
+                validateDeterministicShape(element, visited);
+            }
+            return;
+        }
+        if (value.getClass().isArray()) {
+            for (int i = 0; i < Array.getLength(value); i++) {
+                validateDeterministicShape(Array.get(value, i), visited);
+            }
+            return;
+        }
+
+        Class<?> type = value.getClass();
+        if (type.getName().startsWith("java.")) {
+            return;
+        }
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || Modifier.isTransient(field.getModifiers())
+                        || field.isSynthetic()) {
+                    continue;
+                }
+                try {
+                    if (!field.trySetAccessible()) {
+                        throw new CacheKeyEncodingException("Cannot inspect field '" + field.getName()
+                                + "' of cache key class '" + type.getName()
+                                + "' to guarantee deterministic encoding");
+                    }
+                    validateDeterministicShape(field.get(value), visited);
+                } catch (IllegalAccessException | SecurityException e) {
+                    throw new CacheKeyEncodingException(
+                            "Cannot inspect cache key class '" + type.getName()
+                                    + "' to guarantee deterministic encoding",
+                            e);
+                }
+            }
+        }
+    }
+
+    private static boolean isScalar(Class<?> type) {
+        return type.isPrimitive() || type.isEnum() || Number.class.isAssignableFrom(type)
+                || CharSequence.class.isAssignableFrom(type) || type == Boolean.class || type == Character.class
+                || type == Class.class;
+    }
+
+    private static CacheKeyEncodingException unorderedCollection(Object collection, String kind, String orderedTypes) {
+        return new CacheKeyEncodingException("Unordered " + kind + " of class '" + collection.getClass().getName()
+                + "' cannot be used in a cache key because its iteration order is not deterministic. Use " + orderedTypes
+                + " or another key shape with a defined iteration order.");
     }
 
     private static String cacheNameOf(DefaultCacheKey key) {

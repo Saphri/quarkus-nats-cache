@@ -4,6 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -275,6 +282,45 @@ class KeyCodecTest {
     }
 
     @Test
+    void unorderedCollectionsAreRejectedAsCacheKeys() {
+        assertThatThrownBy(() -> codec.encode(new HashSet<>(Set.of("a", "b"))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered")
+                .hasMessageContaining(HashSet.class.getName());
+
+        assertThatThrownBy(() -> codec.encode(new HashMap<>(Map.of("a", 1, "b", 2))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered")
+                .hasMessageContaining(HashMap.class.getName());
+
+        assertThatThrownBy(() -> codec.encode(Map.of("a", 1, "b", 2)))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered");
+
+        assertThatThrownBy(() -> codec.encode(new CompositeCacheKey("prefix", Set.of("a", "b"))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered");
+
+        assertThatThrownBy(() -> codec.encode(new CollectionKey(new HashSet<>(Set.of("a", "b")))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered");
+    }
+
+    @Test
+    void orderedCollectionsKeepTheirRuntimeTypesWhenRoundTripped() {
+        List<String> list = List.of("first", "second");
+        Object decodedList = codec.decode(codec.encode(list));
+        assertThat(decodedList).isInstanceOf(list.getClass()).isEqualTo(list);
+
+        Map<String, Integer> map = new LinkedHashMap<>();
+        map.put("first", 1);
+        map.put("second", 2);
+        Object decodedMap = codec.decode(codec.encode(map));
+        assertThat(decodedMap).isInstanceOf(LinkedHashMap.class).isEqualTo(map);
+        assertThat(new ArrayList<Object>(((Map<?, ?>) decodedMap).keySet())).containsExactly("first", "second");
+    }
+
+    @Test
     void defaultCacheKeysRoundTrip() {
         DefaultCacheKey key = new DefaultCacheKey("my-cache");
         Object decoded = codec.decode(codec.encode(key));
@@ -289,6 +335,9 @@ class KeyCodecTest {
     }
 
     public record PointRecord(int x, int y) {
+    }
+
+    public record CollectionKey(Set<String> values) {
     }
 
     // --- failure modes -------------------------------------------------------
