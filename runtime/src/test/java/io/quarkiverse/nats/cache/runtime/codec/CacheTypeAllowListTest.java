@@ -29,6 +29,22 @@ class CacheTypeAllowListTest {
         }
     }
 
+    public static final class NestedUntrustedInitializer {
+        static {
+            System.setProperty("nats-cache.test.value-codec-untrusted-initialized", "true");
+        }
+
+        public NestedUntrustedInitializer() {
+        }
+
+        public String getValue() {
+            return null;
+        }
+
+        public void setValue(String value) {
+        }
+    }
+
     private static byte[] envelope(String data) {
         return ("{\"data\":" + data + "}").getBytes(StandardCharsets.UTF_8);
     }
@@ -39,6 +55,21 @@ class CacheTypeAllowListTest {
         assertThatThrownBy(() -> valueCodec.decode(envelope("{\"@class\":\"com.example.Gadget\",\"x\":1}")))
                 .isInstanceOf(CacheValueException.class)
                 .hasMessageContaining("denied");
+    }
+
+    @Test
+    void nestedPlantedTypeIsRejectedBeforeInitializationThroughValueCodec() {
+        String className = NestedUntrustedInitializer.class.getName();
+        CacheTypeAllowList jdkOnly = new CacheTypeAllowList(Set.of(), List.of());
+        ValueCodec codec = new ValueCodec(TypedJson.create(jdkOnly));
+        String nested = "[\"java.util.ArrayList\",[{\"@class\":\"" + className
+                + "\",\"value\":\"planted\"}]]";
+        System.clearProperty("nats-cache.test.value-codec-untrusted-initialized");
+
+        assertThatThrownBy(() -> codec.decode(envelope(nested)))
+                .isInstanceOf(CacheValueException.class)
+                .hasMessageContaining("denied");
+        assertThat(System.getProperty("nats-cache.test.value-codec-untrusted-initialized")).isNull();
     }
 
     @Test
@@ -58,12 +89,18 @@ class CacheTypeAllowListTest {
     @Test
     void foreignClassInsideAnArrayIsRefused() {
         assertThatThrownBy(() -> valueCodec.decode(envelope("[\"[Lcom.example.Gadget;\",[]]")))
-                .isInstanceOf(CacheValueException.class);
+                .isInstanceOf(CacheValueException.class)
+                .hasMessageContaining("denied");
     }
 
     @Test
     void decisionsFollowPackagesNotPrefixesOfNames() {
         assertThat(allowList.isAllowed("java.lang.String")).isTrue();
+        assertThat(allowList.isAllowed("[Ljava.lang.String;")).isTrue();
+        assertThat(allowList.isAllowed("[[Lorg.example.allowed.Model;")).isTrue();
+        assertThat(allowList.isAllowed("[I")).isTrue();
+        assertThat(allowList.isAllowed("[Lcom.example.Gadget;")).isFalse();
+        assertThat(allowList.isAllowed("[Lorg.example.allowed.Model")).isFalse();
         assertThat(allowList.isAllowed("java.util.ImmutableCollections$ListN")).isTrue();
         assertThat(allowList.isAllowed("java.time.Instant")).isTrue();
         assertThat(allowList.isAllowed("java.util.concurrent.ConcurrentHashMap")).isFalse();
