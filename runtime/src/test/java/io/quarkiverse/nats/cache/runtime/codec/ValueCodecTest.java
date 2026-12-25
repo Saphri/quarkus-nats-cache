@@ -171,6 +171,15 @@ class ValueCodecTest {
     }
 
     @Test
+    void objectWithExtraEnvelopeMemberFailsCleanly() {
+        byte[] payload = "{\"data\":null,\"foreign\":true}"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> codec.decode(payload))
+                .isInstanceOf(CacheValueException.class)
+                .hasMessageContaining("envelope");
+    }
+
+    @Test
     void nonJsonPayloadFailsCleanly() {
         assertThatThrownBy(() -> codec.decode(new byte[] { 1, 2, 3 }))
                 .isInstanceOf(CacheValueException.class);

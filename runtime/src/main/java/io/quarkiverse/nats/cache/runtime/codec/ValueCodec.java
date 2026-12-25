@@ -75,9 +75,9 @@ public final class ValueCodec {
         } catch (TypedJsonException e) {
             throw new CacheValueException("Stored cache value is not valid JSON: " + e.getMessage(), e);
         }
-        if (!root.isObject() || !root.has(DATA)) {
+        if (!root.isObject() || root.size() != 1 || !root.has(DATA)) {
             throw new CacheValueException(
-                    "Stored cache value is not a NATS KV cache envelope (missing 'data' member): " + root);
+                    "Stored cache value is not a NATS KV cache envelope (expected only a 'data' member): " + root);
         }
         try {
             JsonNode dataNode = root.get(DATA);

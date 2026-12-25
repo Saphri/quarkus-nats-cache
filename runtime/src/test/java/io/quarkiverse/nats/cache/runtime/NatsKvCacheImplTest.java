@@ -68,6 +68,39 @@ class NatsKvCacheImplTest {
     }
 
     @Test
+    void missLoadsAndStoresWithoutPurging() {
+        AtomicInteger loads = new AtomicInteger();
+        java.util.function.Function<String, String> loader = k -> {
+            loads.incrementAndGet();
+            return "loaded";
+        };
+
+        assertThat(await(cache.<String, String> get("k", loader))).isEqualTo("loaded");
+        assertThat(fake.purges).isEmpty();
+        assertThat(await(cache.<String, String> get("k", loader))).isEqualTo("loaded");
+        assertThat(loads).hasValue(1);
+    }
+
+    @Test
+    void foreignEnvelopeWithExtraMemberIsPurgedAndReloadedInsteadOfReturnedAsAHit() {
+        String encoded = KEYS.encode("k");
+        fake.entries.put(encoded, "{\"data\":null,\"foreign\":true}".getBytes(StandardCharsets.UTF_8));
+        AtomicInteger loads = new AtomicInteger();
+
+        assertThat(await(cache.<String, String> get("k", k -> {
+            loads.incrementAndGet();
+            return "reloaded";
+        }))).isEqualTo("reloaded");
+        assertThat(fake.purges).containsExactly(encoded);
+
+        assertThat(await(cache.<String, String> get("k", k -> {
+            loads.incrementAndGet();
+            return "not called";
+        }))).isEqualTo("reloaded");
+        assertThat(loads).hasValue(1);
+    }
+
+    @Test
     void cachedNullResultSuppressesTheLoader() {
         AtomicInteger loads = new AtomicInteger();
         java.util.function.Function<String, String> loader = k -> {
