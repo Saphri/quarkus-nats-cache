@@ -26,14 +26,14 @@ updates:
       interval: "daily"
     assignees:
       - "Saphri"
-    # Keep maintenance updates on the Quarkus 3.40-compatible line.
+    # Keep maintenance updates on the Quarkus 3.40-compatible line: the version
+    # range alone governs (ignore conditions are conjunctive, so an update-type
+    # condition would let non-major updates past the cap).
     ignore:
       - dependency-name: "io.quarkus:*"
         versions: ["[3.41,)"]
-        update-types: ["version-update:semver-major"]
       - dependency-name: "io.quarkiverse.reactivemessaging.nats-jetstream:*"
         versions: ["[3.41,)"]
-        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

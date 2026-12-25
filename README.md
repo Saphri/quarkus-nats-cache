@@ -46,14 +46,14 @@ platform-major change, not an in-place upgrade of existing cache data:
 
 ### Entries written by Jackson 2 are disposable
 
-Encoded keys and stored values (Envelopes) written by the Quarkus 3.40 / Jackson 2 line need not remain
-readable after the cutover, and no data migration is provided or required. Let old Entries expire, or purge
+Encoded keys and stored values (envelopes) written by the Quarkus 3.40 / Jackson 2 line need not remain
+readable after the cutover, and no data migration is provided or required. Let old entries expire, or purge
 them (`invalidateAll()` / `nats kv purge`) before or after switching; the loader repopulates the Bucket on
-the next miss. Do not rely on fail-open handling of old Entries as a migration path.
+the next miss. Do not rely on fail-open handling of old entries as a migration path.
 
 ### Quarkus 3.40 and Quarkus 4 deployments need distinct Buckets
 
-Deployments on the two lines must use **distinct Buckets**. The derived default Bucket name is the same for
+Deployments on the two lines must use **distinct Buckets**. The Derived bucket name is the same for
 both lines, so pin an explicit, different Bucket for the Quarkus 4 deployment, for example:
 
 ```properties
@@ -246,7 +246,7 @@ and `null` results are cached (the loader is not re-invoked while the sentinel i
 
 Entries written by an older version of a class still decode after a deploy: unknown properties are ignored.
 An entry that cannot be decoded at all (for example after a class was renamed or moved) is treated as a miss:
-it is purged and replaced with a freshly loaded value. That applies within one platform line only: Entries
+it is purged and replaced with a freshly loaded value. That applies within one platform line only: entries
 written by the Quarkus 3.40 / Jackson 2 line are disposable across the cutover to Quarkus 4 (see
 [Upgrading from Quarkus 3.40 to Quarkus 4](#upgrading-from-quarkus-340-to-quarkus-4)).
 

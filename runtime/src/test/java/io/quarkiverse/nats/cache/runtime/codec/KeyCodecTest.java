@@ -1,6 +1,7 @@
 package io.quarkiverse.nats.cache.runtime.codec;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
@@ -8,9 +9,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -304,6 +308,85 @@ class KeyCodecTest {
         assertThatThrownBy(() -> codec.encode(new CollectionKey(new HashSet<>(Set.of("a", "b")))))
                 .isInstanceOf(CacheKeyEncodingException.class)
                 .hasMessageContaining("Unordered");
+    }
+
+    @Test
+    void unorderedCollectionsNestedInOptionalAreRejected() {
+        assertThatThrownBy(() -> codec.encode(Optional.of(new HashSet<>(Set.of("a", "b")))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered")
+                .hasMessageContaining(HashSet.class.getName());
+
+        assertThatThrownBy(() -> codec.encode(Optional.of(new HashMap<>(Map.of("a", 1, "b", 2)))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered")
+                .hasMessageContaining(HashMap.class.getName());
+    }
+
+    @Test
+    void unorderedCollectionsNestedInAtomicReferenceAreRejected() {
+        assertThatThrownBy(() -> codec.encode(new AtomicReference<>(new HashSet<>(Set.of("a", "b")))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered")
+                .hasMessageContaining(HashSet.class.getName());
+
+        assertThatThrownBy(() -> codec.encode(new AtomicReference<>(new HashMap<>(Map.of("a", 1)))))
+                .isInstanceOf(CacheKeyEncodingException.class)
+                .hasMessageContaining("Unordered")
+                .hasMessageContaining(HashMap.class.getName());
+    }
+
+    @Test
+    void orderedCollectionsNestedInOptionalAreAccepted() {
+        // Acceptance is about the deterministic-shape check: an ordered collection inside an Optional must
+        // not be rejected. (Jackson serializes Optional as its contained value, so the encoded form is the
+        // contained collection's encoding; round-trip equality of the Optional wrapper itself is not asserted.)
+        assertThatCode(() -> codec.encode(Optional.of(new LinkedHashSet<>(List.of("a", "b")))))
+                .doesNotThrowAnyException();
+
+        Map<String, Integer> orderedMap = new LinkedHashMap<>();
+        orderedMap.put("first", 1);
+        orderedMap.put("second", 2);
+        assertThatCode(() -> codec.encode(Optional.of(orderedMap))).doesNotThrowAnyException();
+        assertThatCode(() -> codec.encode(Optional.empty())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void orderedCollectionsNestedInAtomicReferenceAreAccepted() {
+        assertThatCode(() -> codec.encode(new AtomicReference<>(new LinkedHashSet<>(List.of("a", "b")))))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void singleArgumentConstructorKeyRoundTripsUnderJackson3() {
+        // Behaviour change: Jackson 2 rejected a key class with only a single-argument constructor and no
+        // no-arg constructor / @JsonCreator; Jackson 3 treats such a constructor as an implicit creator, so
+        // the key round-trips. Pin the current (Jackson 3) behaviour.
+        SingleArgKey key = new SingleArgKey("alpha");
+        Object decoded = codec.decode(codec.encode(key));
+        assertThat(decoded).isInstanceOf(SingleArgKey.class).isEqualTo(key);
+    }
+
+    public static final class SingleArgKey {
+        private final String value;
+
+        public SingleArgKey(String value) {
+            this.value = value;
+        }
+
+        public String getValue() {
+            return value;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof SingleArgKey other && java.util.Objects.equals(value, other.value);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hashCode(value);
+        }
     }
 
     @Test

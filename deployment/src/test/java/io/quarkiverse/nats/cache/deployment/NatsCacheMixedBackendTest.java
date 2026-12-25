@@ -90,7 +90,7 @@ class NatsCacheMixedBackendTest {
     void perItemExpirationServedBeforeAndReloadedAfter() throws InterruptedException {
         NatsKvCacheImpl nats = requireNatsBackend(natsCache);
 
-        // Store with a 2 s TTL (dormant upstream overload; plain method on NatsKvCacheImpl).
+        // Store with a 2 s TTL (Quarkus 4 Cache interface overload, implemented by NatsKvCacheImpl).
         assertThat(nats.get("exp", k -> "first", Duration.ofSeconds(2)).await().atMost(TIMEOUT)).isEqualTo("first");
 
         // Still within the window: served from the bucket, loader must not run.
