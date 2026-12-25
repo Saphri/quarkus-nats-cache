@@ -161,6 +161,38 @@ class TypedJsonTest {
     public record Point(int x, int y) {
     }
 
+    public static final class NestedUntrustedInitializer {
+        static {
+            System.setProperty("nats-cache.test.nested-untrusted-initialized", "true");
+        }
+
+        public NestedUntrustedInitializer() {
+        }
+
+        public String getValue() {
+            return null;
+        }
+
+        public void setValue(String value) {
+        }
+    }
+
+    public static final class ArrayUntrustedInitializer {
+        static {
+            System.setProperty("nats-cache.test.array-untrusted-initialized", "true");
+        }
+
+        public ArrayUntrustedInitializer() {
+        }
+
+        public String getValue() {
+            return null;
+        }
+
+        public void setValue(String value) {
+        }
+    }
+
     /** Serialization fails deterministically because its property getter throws. */
     public static final class Unserializable {
         public String getBoom() {
@@ -321,7 +353,45 @@ class TypedJsonTest {
     void deniedArrayElementTypesAreRefused() {
         JsonNode tree = typedJson.readTree(utf8("[\"[Lcom.example.Gadget;\",[]]"));
         assertThatThrownBy(() -> typedJson.treeToValue(tree))
-                .isInstanceOf(TypedJsonException.class);
+                .isInstanceOf(TypedJsonException.class)
+                .hasMessageContaining("denied");
+    }
+
+    @Test
+    void nestedUntrustedTypeMetadataIsRejectedBeforeClassInitialization() {
+        String className = NestedUntrustedInitializer.class.getName();
+        TypedJson jdkOnly = TypedJson.create(new CacheTypeAllowList(Set.of(), List.of()));
+        String planted = "[\"java.util.ArrayList\",[{\"@class\":\"" + className
+                + "\",\"value\":\"planted\"}]]";
+        System.clearProperty("nats-cache.test.nested-untrusted-initialized");
+
+        assertThatThrownBy(() -> jdkOnly.valueFromBytes(utf8(planted)))
+                .isInstanceOf(TypedJsonException.class)
+                .hasMessageContaining("denied");
+        assertThat(System.getProperty("nats-cache.test.nested-untrusted-initialized")).isNull();
+    }
+
+    @Test
+    void untrustedArrayTypeMetadataIsRejectedBeforeClassInitialization() {
+        String className = ArrayUntrustedInitializer.class.getName();
+        TypedJson jdkOnly = TypedJson.create(new CacheTypeAllowList(Set.of(), List.of()));
+        String planted = "[\"[L" + className + ";\",[{\"value\":\"planted\"}]]";
+        System.clearProperty("nats-cache.test.array-untrusted-initialized");
+
+        assertThatThrownBy(() -> jdkOnly.valueFromBytes(utf8(planted)))
+                .isInstanceOf(TypedJsonException.class)
+                .hasMessageContaining("denied");
+        assertThat(System.getProperty("nats-cache.test.array-untrusted-initialized")).isNull();
+    }
+
+    @Test
+    void arrayTypeNameIsDeniedBeforeJacksonResolvesTheClass() {
+        TypedJson jdkOnly = TypedJson.create(new CacheTypeAllowList(Set.of(), List.of()));
+        byte[] planted = utf8("[\"[Lcom.example.NotPresentGadget;\",[]]");
+
+        assertThatThrownBy(() -> jdkOnly.valueFromBytes(planted))
+                .isInstanceOf(TypedJsonException.class)
+                .hasMessageContaining("denied");
     }
 
     @Test

@@ -78,6 +78,22 @@ public final class CacheTypeAllowList {
     }
 
     boolean isAllowed(String className) {
+        if (className.startsWith("[")) {
+            // Array class names use JVM descriptors. Check their component name directly, before Jackson resolves
+            // the array class (and, for reference arrays, before it resolves the component class).
+            int dimensionEnd = 0;
+            while (dimensionEnd < className.length() && className.charAt(dimensionEnd) == '[') {
+                dimensionEnd++;
+            }
+            String component = className.substring(dimensionEnd);
+            if (component.length() == 1) {
+                return "ZBCSIJFD".contains(component); // primitive arrays have no component class to admit
+            }
+            if (component.length() < 3 || component.charAt(0) != 'L' || !component.endsWith(";")) {
+                return false;
+            }
+            className = component.substring(1, component.length() - 1);
+        }
         int lastDot = className.lastIndexOf('.');
         if (lastDot < 0) {
             return false; // default package: never produced by the codec
@@ -112,9 +128,6 @@ public final class CacheTypeAllowList {
 
         @Override
         public Validity validateSubClassName(DatabindContext context, JavaType baseType, String subClassName) {
-            if (subClassName.startsWith("[")) {
-                return Validity.INDETERMINATE; // array: decided on the resolved element type in validateSubType
-            }
             return check(subClassName);
         }
 
