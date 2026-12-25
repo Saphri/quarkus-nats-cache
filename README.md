@@ -26,9 +26,57 @@ and native-image support all come from there.
 
 ## Requirements
 
-- Quarkus **3.40.x** (this extension is built against Quarkus `3.40.1.1`, pinning `quarkus-nats-jetstream-client` `3.40.10`)
+- Quarkus **4.0.2.1** (this extension is built against Quarkus `4.0.2.1`, pinning `quarkus-nats-jetstream-client` `4.0.2`)
+- Java **21** (required by Quarkus 4) and Jackson **3** (via `quarkus-jackson`)
 - A running NATS server **2.11 or later** (per-message TTL support) with JetStream enabled in production; in `dev`/`test` modes a
   [Docker](https://www.docker.com/) container is started automatically when no server is configured
+
+## Upgrading from Quarkus 3.40 to Quarkus 4
+
+The mainline targets Quarkus 4, Java 21, and Jackson 3. Quarkus 3.40.x remains available only on the
+separate `3.40.x` maintenance line (see [Maintenance line](#maintenance-line) below). The cutover is a
+platform-major change, not an in-place upgrade of existing cache data:
+
+| | Quarkus 3.40 line | Quarkus 4 mainline |
+|---|---|---|
+| Quarkus | 3.40.x | 4.0.2.1 |
+| Java | 17 | 21 |
+| Jackson | 2 | 3 |
+| Artifact line | `1.0.x` | `2.0.x` (first release `2.0.0`) |
+
+### Entries written by Jackson 2 are disposable
+
+Encoded keys and stored values (envelopes) written by the Quarkus 3.40 / Jackson 2 line need not remain
+readable after the cutover, and no data migration is provided or required. Let old entries expire, or purge
+them (`invalidateAll()` / `nats kv purge`) before or after switching; the loader repopulates the Bucket on
+the next miss. Do not rely on fail-open handling of old entries as a migration path.
+
+### Quarkus 3.40 and Quarkus 4 deployments need distinct Buckets
+
+Deployments on the two lines must use **distinct Buckets**. The Derived bucket name is the same for
+both lines, so pin an explicit, different Bucket for the Quarkus 4 deployment, for example:
+
+```properties
+# Quarkus 3.40 deployment
+quarkus.nats-cache.caches.weather.bucket=WEATHER_CACHE
+
+# Quarkus 4 deployment
+quarkus.nats-cache.caches.weather.bucket=WEATHER_CACHE_V4
+```
+
+### Cross-version sharing and rolling deployment against one Bucket are unsupported
+
+Running Quarkus 3.40 and Quarkus 4 instances against the same Bucket — whether by sharing it between
+deployments or by rolling the upgrade while old and new instances are both live against it — is
+**unsupported**. Cut over by pointing the Quarkus 4 deployment at its own Buckets first, then retire the
+Quarkus 3.40 deployment; never run mixed versions against one Bucket.
+
+### Maintenance line
+
+The `3.40.x` branch keeps Quarkus 3.40, Java 17, and Jackson 2, and publishes the `1.0.x` artifact line.
+It receives **bug and security fixes only, through 2027-09-30** (the end of the upstream Quarkus 3.40 LTS
+support window, unless support is explicitly renewed). It does not receive new features or Quarkus 4-only
+changes. See the [release policy](docs/release-policy.md) for the full scope and version sequences.
 
 ## Getting started
 
@@ -38,9 +86,12 @@ and native-image support all come from there.
 <dependency>
   <groupId>io.quarkiverse.nats-cache</groupId>
   <artifactId>quarkus-nats-cache</artifactId>
-  <version>1.0.0-SNAPSHOT</version>
+  <version>2.0.0</version>
 </dependency>
 ```
+
+The first Quarkus 4 release is `2.0.0`; the Quarkus 3.40 maintenance line publishes as `1.0.x` (see
+[Upgrading from Quarkus 3.40 to Quarkus 4](#upgrading-from-quarkus-340-to-quarkus-4)).
 
 ### 2. Select the backend
 
@@ -176,12 +227,16 @@ Keys are serialized to JSON (with embedded type info) and base64url-encoded into
   whose encoding exceeds the limit is rejected at store time with a descriptive error. Budget accordingly —
   composite POJO keys embed each element's fully-qualified class name and consume the budget quickly.
 
-### Unordered collection elements: use ordered collections
+### Unordered Set and Map key shapes are rejected
 
-Entry identity is guaranteed only for keys whose encoding is **deterministic**. If a key element contains an
-*unordered* collection (e.g. `HashSet`), two equal keys may iterate in different orders at encoding time and
-map to **distinct entries**. Applications MUST use ordered collections (`List`, `LinkedHashSet`, …) for key
-elements that contain collections, so that equal keys always encode identically.
+Entry identity requires a **deterministic** encoding, so unordered `Set` and `Map` shapes are rejected at
+encode (store) time with a `CacheKeyEncodingException` naming the offending class — including when nested
+inside a `CompositeCacheKey` element or a POJO key field. Rejected shapes are any `Set` that is not a
+`LinkedHashSet` or `SortedSet`, and any `Map` that is not a `LinkedHashMap` or `SortedMap` (for example
+`HashSet`, `HashMap`, and immutable `Set.of(...)` / `Map.of(...)`).
+
+Use an ordered shape instead: `LinkedHashSet` or `SortedSet` for sets, `LinkedHashMap` or `SortedMap` for
+maps. `List`s and arrays are already ordered and are accepted as-is.
 
 ## Values
 
@@ -191,7 +246,9 @@ and `null` results are cached (the loader is not re-invoked while the sentinel i
 
 Entries written by an older version of a class still decode after a deploy: unknown properties are ignored.
 An entry that cannot be decoded at all (for example after a class was renamed or moved) is treated as a miss:
-it is purged and replaced with a freshly loaded value.
+it is purged and replaced with a freshly loaded value. That applies within one platform line only: entries
+written by the Quarkus 3.40 / Jackson 2 line are disposable across the cutover to Quarkus 4 (see
+[Upgrading from Quarkus 3.40 to Quarkus 4](#upgrading-from-quarkus-340-to-quarkus-4)).
 
 Entries are only ever *created*, never updated in place: a cached value stays until it expires or is
 invalidated. When two application instances miss the same key at the same moment, the first write wins and the
@@ -225,21 +282,13 @@ limit marker TTL, or let the extension create it.
 
 The effective lifetime of any entry never exceeds the bucket TTL.
 
-> **Version note:** the `expiresAfter` overloads are not yet part of the released
-> `io.quarkus.cache.Cache` interface (they landed on Quarkus `main` in September 2026, after 3.40.0). This
-> extension implements them *ahead* with the exact upstream signatures as public methods on
-> `NatsKvCacheImpl`:
+> **Version note:** the `expiresAfter` overloads are part of `io.quarkus.cache.Cache` in Quarkus 4.0.2.1
+> (default methods), and `NatsKvCacheImpl` implements them, so they are callable through the injected
+> `Cache`:
 
 ```java
-@Inject
-@CacheName("weather")
-io.quarkiverse.nats.cache.runtime.NatsKvCacheImpl weather; // cast/inject the impl for now
-
 Uni<Forecast> f = weather.get(city, this::callWeatherApi, Duration.ofMinutes(5));
 ```
-
-> Once your Quarkus version ships the per-item expiration API on the `Cache` interface, these methods become
-> overrides automatically — no rework. Until then they are reachable only through the implementation class.
 
 ## Invalidation
 
@@ -320,6 +369,10 @@ Native-image verification (requires GraalVM or Mandrel with `native-image` on th
 ./mvnw install -DskipTests
 ./mvnw -pl integration-tests verify -Dnative          # build the native executable + run the IT suite
 ```
+
+## Release policy
+
+The Quarkus 3.40.x maintenance and Quarkus 4 artifact version sequences, maintenance scope, and current publishing prerequisites are documented in the [release policy](docs/release-policy.md).
 
 ## Project layout
 

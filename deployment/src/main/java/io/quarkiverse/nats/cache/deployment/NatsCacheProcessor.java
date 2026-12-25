@@ -8,10 +8,11 @@ import org.jboss.jandex.ClassInfo;
 import io.quarkiverse.nats.cache.runtime.NatsCacheBuildRecorder;
 import io.quarkiverse.nats.cache.runtime.NatsCachesBuildTimeConfig;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem;
+import io.quarkus.cache.CacheManagerInfo;
 import io.quarkus.cache.DefaultCacheKey;
-import io.quarkus.cache.deployment.CacheManagerInfoBuildItem;
 import io.quarkus.cache.deployment.CacheNamesBuildItem;
 import io.quarkus.cache.runtime.CacheBuildConfig;
+import io.quarkus.core.deployment.service.ServiceRegistrar;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.ExecutionTime;
@@ -24,10 +25,8 @@ import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
  * Deployment build steps for the NATS KV cache backend.
  *
  * <p>
- * Follows the {@code InfinispanCacheProcessor} pattern: a {@code @Record(RUNTIME_INIT)} step produces the
- * {@link CacheManagerInfoBuildItem} whose supplier is resolved lazily by the core cache extension when it
- * builds the {@code CacheManager} bean, and plain build steps handle native-image reflection and build-time
- * validation.
+ * Registers the backend as a named {@link CacheManagerInfo} service through the Quarkus 4
+ * {@link ServiceRegistrar}; plain build steps handle native-image reflection and build-time validation.
  */
 public class NatsCacheProcessor {
 
@@ -37,20 +36,25 @@ public class NatsCacheProcessor {
     }
 
     /**
-     * Registers the NATS KV backend for cache type {@code nats} (design D1, D2). The core cache extension
-     * collects all {@link CacheManagerInfoBuildItem}s and asks each one's {@code supports(context)} whether it
-     * handles the resolved type of the requested caches; ours answers for {@code "nats"} only, so it coexists
-     * with the Caffeine backend (task 4.3).
+     * Registers the NATS KV backend under cache type {@code nats}. The core cache manager considers named
+     * {@link CacheManagerInfo} services and selects this one only for caches whose resolved type is {@code nats},
+     * so it coexists with Caffeine.
      *
      * <p>
      * The application's packages are handed to the recorder for the codec type allow-list: stored entries may
      * only name classes from them (plus the JDK value types and {@code quarkus.nats-cache.allowed-packages}),
      * never an arbitrary class on the classpath. The recorder builds the allow-list together with the caches, so
      * it is in place before any cache operation can decode an entry.
+     *
+     * <p>
+     * {@link ServiceRegistrar#aliasRecorderValue(Class, String, Object)} bridges the recorder-produced
+     * {@link CacheManagerInfo} into Quarkus 4's service registry.
      */
     @BuildStep
     @Record(value = ExecutionTime.RUNTIME_INIT)
-    CacheManagerInfoBuildItem cacheManagerInfo(ApplicationIndexBuildItem appIndex, NatsCacheBuildRecorder recorder) {
+    @SuppressWarnings("deprecation")
+    void cacheManagerInfo(ApplicationIndexBuildItem appIndex, NatsCacheBuildRecorder recorder,
+            ServiceRegistrar serviceRegistrar) {
         Set<String> packages = new TreeSet<>();
         for (ClassInfo appClass : appIndex.getIndex().getKnownClasses()) {
             String pkg = appClass.name().packagePrefix();
@@ -58,7 +62,8 @@ public class NatsCacheProcessor {
                 packages.add(pkg);
             }
         }
-        return new CacheManagerInfoBuildItem(recorder.getCacheManagerSupplier(packages));
+        serviceRegistrar.aliasRecorderValue(CacheManagerInfo.class, NatsCacheBuildRecorder.CACHE_TYPE,
+                recorder.getCacheManagerSupplier(packages));
     }
 
     /**
@@ -68,13 +73,13 @@ public class NatsCacheProcessor {
      * {@code KeyCodec} reads the private {@code cacheName} field of {@link DefaultCacheKey} reflectively.
      *
      * <p>
-     * Cached values are arbitrary application types whose exact runtime class is only known at run time
-     * (the codec embeds it as a Jackson {@code @class} property and deserializes with default typing). Quarkus
-     * only auto-registers types it can infer statically (e.g. REST method signatures), so an unregistered POJO
-     * would silently serialize to an empty object in native mode. We therefore register every <em>application</em>
-     * class (constructors, methods and fields) for reflection whenever at least one {@code nats}-typed cache
-     * exists. Third-party library types still need explicit registration ({@code @RegisterForReflection} or
-     * config), like any other dynamic Jackson usage in native mode.
+     * Cached values are arbitrary application types whose exact runtime class is only known at run time, so the
+     * typed JSON bridge may need reflection to reconstruct them. Quarkus only auto-registers types it can infer
+     * statically (e.g. REST method signatures), so an unregistered POJO would silently serialize to an empty
+     * object in native mode. We therefore register every <em>application</em> class (constructors, methods and
+     * fields) for reflection whenever at least one {@code nats}-typed cache exists. Third-party library types
+     * still need explicit registration ({@code @RegisterForReflection} or config), like any other dynamic JSON
+     * usage in native mode.
      */
     @BuildStep
     void nativeImage(ApplicationIndexBuildItem appIndex, CacheNamesBuildItem cacheNames,
@@ -91,14 +96,14 @@ public class NatsCacheProcessor {
             return; // no nats-backed cache: nothing is (de)serialized by the codec
         }
         for (ClassInfo appClass : appIndex.getIndex().getKnownClasses()) {
-            // Interfaces and annotations are never instantiated by Jackson default typing (the embedded
-            // type id always names a concrete class); registering them only bloats the native image.
+            // Interfaces and annotations cannot be reconstructed from a stored runtime type id; registering
+            // them only bloats the native image.
             if (appClass.isInterface() || appClass.isAnnotation()) {
                 continue;
             }
             producer.produce(ReflectiveClassBuildItem.builder(appClass.name().toString())
                     .reason("quarkus-nats-cache: cached values are arbitrary application types, "
-                            + "reconstructed reflectively by Jackson default typing")
+                            + "reconstructed reflectively by the typed JSON bridge")
                     .constructors(true)
                     .methods(true)
                     .fields(true)

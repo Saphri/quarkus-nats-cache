@@ -110,6 +110,62 @@ class NatsKvCacheNativeIT {
     }
 
     @Test
+    void coldMissLoadsAndStoresThenHitSuppressesLoader() throws Exception {
+        // No prior PUT: the first GET is a miss, so the loader must run and its result must be stored.
+        HttpResponse<String> miss = send(GET("/order?sentinel=cold-miss"));
+        assertThat(miss.statusCode()).isEqualTo(200);
+        assertThat(miss.body()).contains("\"sku\":\"cold-miss\"").contains("\"quantity\":0");
+
+        // Second GET is a hit: the stored value comes back and the sentinel loader must not run again.
+        HttpResponse<String> hit = send(GET("/order?sentinel=WRONG"));
+        assertThat(hit.statusCode()).isEqualTo(200);
+        assertThat(hit.body()).contains("\"sku\":\"cold-miss\"").doesNotContain("WRONG");
+    }
+
+    @Test
+    void coldMissOnNullKeyIsNotACachedNull() throws Exception {
+        // Empty bucket: a miss loads and stores the sentinel (200), it must not be mistaken for a cached-null (204).
+        HttpResponse<String> miss = send(GET("/null?sentinel=first-load"));
+        assertThat(miss.statusCode()).isEqualTo(200);
+        assertThat(miss.body()).contains("first-load");
+
+        // The loaded sentinel is now a hit, still distinguishable from a cached-null.
+        HttpResponse<String> hit = send(GET("/null?sentinel=WRONG"));
+        assertThat(hit.statusCode()).isEqualTo(200);
+        assertThat(hit.body()).contains("first-load").doesNotContain("WRONG");
+    }
+
+    @Test
+    void singleKeyInvalidationReloadsOnlyThatKey() throws Exception {
+        assertThat(send(PUT("/order", "{\"sku\":\"one\",\"quantity\":1,\"address\":null}")).statusCode()).isEqualTo(200);
+        assertThat(send(PUT("/composite/user/42", "\"v-42\"")).statusCode()).isEqualTo(200);
+
+        // Invalidate only the "order" key.
+        assertThat(send(DELETE("/order")).statusCode()).isEqualTo(204);
+
+        // The invalidated key misses and reloads...
+        HttpResponse<String> reloaded = send(GET("/order?sentinel=reloaded"));
+        assertThat(reloaded.statusCode()).isEqualTo(200);
+        assertThat(reloaded.body()).contains("reloaded");
+
+        // ...while the untouched composite-key entry is still a hit.
+        HttpResponse<String> stillCached = send(GET("/composite/user/42?sentinel=WRONG"));
+        assertThat(stillCached.statusCode()).isEqualTo(200);
+        assertThat(stillCached.body()).contains("v-42").doesNotContain("WRONG");
+    }
+
+    @Test
+    void invalidateAllClearsCachedNull() throws Exception {
+        assertThat(send(POST("/null")).statusCode()).isEqualTo(200);
+        assertThat(send(GET("/null?sentinel=should-not-load")).statusCode()).isEqualTo(204);
+
+        assertThat(send(DELETE("")).statusCode()).isEqualTo(204);
+        HttpResponse<String> reloaded = send(GET("/null?sentinel=reloaded"));
+        assertThat(reloaded.statusCode()).isEqualTo(200);
+        assertThat(reloaded.body()).contains("reloaded");
+    }
+
+    @Test
     void cacheResultInterceptorMissThenHitInNativeImage() throws Exception {
         HttpResponse<String> first = send(GET("/greet/alice"));
         assertThat(first.statusCode()).isEqualTo(200);
@@ -141,6 +197,11 @@ class NatsKvCacheNativeIT {
 
     private static HttpRequest POST(String path) {
         return HttpRequest.newBuilder(URI.create(BASE + path)).POST(HttpRequest.BodyPublishers.noBody())
+                .timeout(Duration.ofSeconds(30)).build();
+    }
+
+    private static HttpRequest DELETE(String path) {
+        return HttpRequest.newBuilder(URI.create(BASE + path)).DELETE()
                 .timeout(Duration.ofSeconds(30)).build();
     }
 

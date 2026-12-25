@@ -7,10 +7,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jboss.logging.Logger;
 
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.cfg.MapperConfig;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator.Validity;
+import tools.jackson.databind.DatabindContext;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator.Validity;
 
 /**
  * Allow-list of the classes the codecs may instantiate from a stored {@code @class} type id.
@@ -78,6 +78,22 @@ public final class CacheTypeAllowList {
     }
 
     boolean isAllowed(String className) {
+        if (className.startsWith("[")) {
+            // Array class names use JVM descriptors. Check their component name directly, before Jackson resolves
+            // the array class (and, for reference arrays, before it resolves the component class).
+            int dimensionEnd = 0;
+            while (dimensionEnd < className.length() && className.charAt(dimensionEnd) == '[') {
+                dimensionEnd++;
+            }
+            String component = className.substring(dimensionEnd);
+            if (component.length() == 1) {
+                return "ZBCSIJFD".contains(component); // primitive arrays have no component class to admit
+            }
+            if (component.length() < 3 || component.charAt(0) != 'L' || !component.endsWith(";")) {
+                return false;
+            }
+            className = component.substring(1, component.length() - 1);
+        }
         int lastDot = className.lastIndexOf('.');
         if (lastDot < 0) {
             return false; // default package: never produced by the codec
@@ -111,15 +127,12 @@ public final class CacheTypeAllowList {
         private static final long serialVersionUID = 1L;
 
         @Override
-        public Validity validateSubClassName(MapperConfig<?> config, JavaType baseType, String subClassName) {
-            if (subClassName.startsWith("[")) {
-                return Validity.INDETERMINATE; // array: decided on the resolved element type in validateSubType
-            }
+        public Validity validateSubClassName(DatabindContext context, JavaType baseType, String subClassName) {
             return check(subClassName);
         }
 
         @Override
-        public Validity validateSubType(MapperConfig<?> config, JavaType baseType, JavaType subType) {
+        public Validity validateSubType(DatabindContext context, JavaType baseType, JavaType subType) {
             JavaType type = subType;
             while (type.isArrayType()) {
                 type = type.getContentType();
