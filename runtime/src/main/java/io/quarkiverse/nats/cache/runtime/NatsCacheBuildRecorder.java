@@ -10,6 +10,7 @@ import org.jboss.logging.Logger;
 
 import io.quarkiverse.nats.cache.runtime.codec.CacheTypeAllowList;
 import io.quarkiverse.nats.cache.runtime.codec.KeyCodec;
+import io.quarkiverse.nats.cache.runtime.codec.TypedJson;
 import io.quarkiverse.nats.cache.runtime.codec.ValueCodec;
 import io.quarkiverse.nats.cache.runtime.kv.QuarkiverseKvBucket;
 import io.quarkiverse.reactive.messaging.nats.jetstream.client.Client;
@@ -72,8 +73,9 @@ public class NatsCacheBuildRecorder {
                     // The deserialization trust boundary of this application: built here, shared by its caches only.
                     CacheTypeAllowList allowList = new CacheTypeAllowList(applicationPackages,
                             config.allowedPackages().orElse(List.of()));
-                    KeyCodec keyCodec = new KeyCodec(allowList);
-                    ValueCodec valueCodec = new ValueCodec(allowList);
+                    TypedJson typedJson = TypedJson.create(allowList);
+                    KeyCodec keyCodec = new KeyCodec(typedJson);
+                    ValueCodec valueCodec = new ValueCodec(typedJson);
                     Map<String, Cache> caches = new HashMap<>(cacheNames.size() + 1);
                     for (String name : cacheNames) {
                         NatsCacheInfo info = NatsCacheInfo.resolve(name, config);

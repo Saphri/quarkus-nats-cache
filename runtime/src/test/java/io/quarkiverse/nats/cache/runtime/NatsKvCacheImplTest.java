@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import io.quarkiverse.nats.cache.runtime.codec.CacheTypeAllowList;
 import io.quarkiverse.nats.cache.runtime.codec.KeyCodec;
+import io.quarkiverse.nats.cache.runtime.codec.TypedJson;
 import io.quarkiverse.nats.cache.runtime.codec.ValueCodec;
 import io.quarkus.cache.CacheException;
 import io.smallrye.mutiny.Uni;
@@ -28,12 +29,14 @@ class NatsKvCacheImplTest {
 
     /** One allow-list for the cache's codecs, as the recorder builds per application. */
     private static final CacheTypeAllowList JDK_ONLY = new CacheTypeAllowList(Set.of(), Set.of());
-    private static final KeyCodec KEYS = new KeyCodec(JDK_ONLY);
+    /** One bridge for the cache's codecs, as the recorder builds per application. */
+    private static final TypedJson TYPED_JSON = TypedJson.create(JDK_ONLY);
+    private static final KeyCodec KEYS = new KeyCodec(TYPED_JSON);
 
     private final FakeKvBucket fake = new FakeKvBucket();
     private final NatsKvCacheImpl cache = new NatsKvCacheImpl(
             NatsCacheInfo.of("test", Optional.empty(), Optional.empty(), 1), fake,
-            KEYS, new ValueCodec(JDK_ONLY));
+            KEYS, new ValueCodec(TYPED_JSON));
 
     private static <T> T await(Uni<T> uni) {
         return uni.await().atMost(Duration.ofSeconds(5));
@@ -62,6 +65,23 @@ class NatsKvCacheImplTest {
         assertThat(await(cache.<String, String> get("k", k -> "reloaded"))).isEqualTo("reloaded");
         assertThat(fake.purges).containsExactly(stored); // dropped first: entries are never overwritten in place
         assertThat(await(cache.<String, String> get("k", k -> "not called"))).isEqualTo("reloaded");
+    }
+
+    @Test
+    void cachedNullResultSuppressesTheLoader() {
+        AtomicInteger loads = new AtomicInteger();
+        java.util.function.Function<String, String> loader = k -> {
+            loads.incrementAndGet();
+            return null;
+        };
+
+        assertThat(await(cache.<String, String> get("k", loader))).isNull();
+        assertThat(await(cache.<String, String> get("k", loader))).isNull();
+
+        assertThat(loads).hasValue(1);
+        assertThat(fake.entries).containsOnlyKeys(KEYS.encode("k"));
+        assertThat(fake.entries.values()).allSatisfy(
+                v -> assertThat(new String(v, StandardCharsets.UTF_8)).isEqualTo("{\"data\":null}"));
     }
 
     @Test
