@@ -1,48 +1,56 @@
+# For most projects, this workflow file will not need changing; you simply need
+# to commit it to your repository.
+#
+# You may wish to alter this file to override the set of languages analyzed,
+# or to provide custom queries or build logic.
+#
+# ******** NOTE ********
+# We have attempted to detect the languages in your repository. Please check
+# the `language` matrix defined below to confirm you have the correct set of
+# supported CodeQL languages.
+#
 name: "CodeQL"
 
 on:
   push:
-    branches: [ "main", "3.40.x" ]
+    branches: [ "main" ]
   pull_request:
-    branches: [ "main", "3.40.x" ]
+    # The branches below must be a subset of the branches above
+    branches: [ "main" ]
   schedule:
     - cron: '33 4 * * 0'
-  workflow_dispatch:
 
 jobs:
-  # Schedule events run only on the default branch. This dispatch creates a
-  # separate run whose github.ref is 3.40.x, so SARIF is uploaded to that ref.
-  # The schedule-only guard prevents the dispatched run from dispatching again.
-  dispatch-maintenance-scan:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch CodeQL on the maintenance ref
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run codeql.yml --repo "$GITHUB_REPOSITORY" --ref 3.40.x
-
   analyze:
-    name: Analyze ${{ github.ref_name }}
-    runs-on: ubuntu-latest
+    name: Analyze
+    runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
       security-events: write
 
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'java' ]
+        # CodeQL supports [ 'cpp', 'csharp', 'go', 'java', 'javascript', 'python', 'ruby' ]
+        # Use only 'java' to analyze code written in Java, Kotlin or both
+        # Use only 'javascript' to analyze code written in JavaScript, TypeScript or both
+        # Learn more about CodeQL language support at https://aka.ms/codeql-docs/language-support
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # build-mode none: CodeQL extracts Java sources without compiling them. It is GitHub's default for Java
+      # and lets pull-request scans reuse an incremental (overlay) database instead of rebuilding from scratch.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
-          languages: java
+          languages: ${{ matrix.language }}
           build-mode: none
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:java/branch:${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}"
+          category: "/language:${{matrix.language}}"
