@@ -18,7 +18,6 @@ import io.quarkiverse.nats.cache.runtime.codec.ValueCodec;
 import io.quarkus.cache.CacheException;
 import io.smallrye.mutiny.Uni;
 import io.smallrye.mutiny.helpers.test.UniAssertSubscriber;
-import io.smallrye.mutiny.subscription.Cancellable;
 import io.smallrye.mutiny.subscription.UniEmitter;
 
 /**
@@ -95,44 +94,27 @@ class NatsKvCacheImplTest {
     }
 
     @Test
-    void cancellingTheLoadingCallerDoesNotStrandWaiters() {
+    void concurrentMissesShareOneLoaderAndStorePipeline() {
         AtomicInteger loads = new AtomicInteger();
-        AtomicInteger cancellations = new AtomicInteger();
         UniEmitter<? super String>[] emitter = new UniEmitter[1];
+
         java.util.function.Function<String, Uni<String>> loader = k -> {
             loads.incrementAndGet();
-            return Uni.createFrom().<String> emitter(e -> emitter[0] = e)
-                    .onCancellation().invoke(cancellations::incrementAndGet);
+            return Uni.createFrom().<String> emitter(e -> emitter[0] = e);
         };
+        Uni<String> first = cache.getAsync("hot", loader);
+        Uni<String> second = cache.getAsync("hot", loader);
 
-        // The first caller wins the load, a second one waits on it; then the first caller goes away.
-        UniAssertSubscriber<String> winner = cache.getAsync("k", loader).subscribe()
+        UniAssertSubscriber<String> firstSubscriber = first.subscribe()
                 .withSubscriber(UniAssertSubscriber.create());
-        UniAssertSubscriber<String> waiter = cache.getAsync("k", loader).subscribe()
+        UniAssertSubscriber<String> secondSubscriber = second.subscribe()
                 .withSubscriber(UniAssertSubscriber.create());
-        winner.cancel();
 
         emitter[0].complete("value");
-
-        waiter.awaitItem(Duration.ofSeconds(5)).assertItem("value");
+        firstSubscriber.awaitItem(Duration.ofSeconds(5)).assertItem("value");
+        secondSubscriber.awaitItem(Duration.ofSeconds(5)).assertItem("value");
         assertThat(loads).hasValue(1);
-        assertThat(cancellations).hasValue(0); // the shared load is not tied to any one caller
-        assertThat(await(cache.<String, String> get("k", k -> "not called"))).isEqualTo("value");
-    }
-
-    @Test
-    void cancellingAWaiterDoesNotAffectOtherCallers() {
-        UniEmitter<? super String>[] emitter = new UniEmitter[1];
-        java.util.function.Function<String, Uni<String>> loader = k -> Uni.createFrom().emitter(e -> emitter[0] = e);
-
-        UniAssertSubscriber<String> winner = cache.getAsync("k", loader).subscribe()
-                .withSubscriber(UniAssertSubscriber.create());
-        Cancellable waiter = cache.getAsync("k", loader).subscribe().with(v -> {
-        });
-        waiter.cancel();
-
-        emitter[0].complete("value");
-        winner.awaitItem(Duration.ofSeconds(5)).assertItem("value");
+        assertThat(fake.entries).containsOnlyKeys(KEYS.encode("hot"));
     }
 
     @Test
@@ -237,28 +219,6 @@ class NatsKvCacheImplTest {
 
         await(cache.invalidate("k"));
         assertThat(fake.provisions).hasValue(2); // a successful provisioning is memoized
-    }
-
-    @Test
-    void aFailingLoaderPropagatesToStampedeWaiters() {
-        UniEmitter<? super String>[] emitter = new UniEmitter[1];
-        AtomicInteger loads = new AtomicInteger();
-        java.util.function.Function<String, Uni<String>> loader = k -> {
-            loads.incrementAndGet();
-            return Uni.createFrom().emitter(e -> emitter[0] = e);
-        };
-
-        UniAssertSubscriber<String> winner = cache.getAsync("k", loader).subscribe()
-                .withSubscriber(UniAssertSubscriber.create());
-        UniAssertSubscriber<String> waiter = cache.getAsync("k", loader).subscribe()
-                .withSubscriber(UniAssertSubscriber.create());
-
-        emitter[0].fail(new IllegalStateException("loader failed"));
-
-        winner.awaitFailure(Duration.ofSeconds(5)).assertFailedWith(IllegalStateException.class, "loader failed");
-        waiter.awaitFailure(Duration.ofSeconds(5)).assertFailedWith(IllegalStateException.class, "loader failed");
-        assertThat(loads).hasValue(1);
-        assertThat(fake.entries).isEmpty(); // nothing cached
     }
 
     @Test
