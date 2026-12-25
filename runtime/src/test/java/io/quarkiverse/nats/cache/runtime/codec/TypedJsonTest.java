@@ -20,9 +20,9 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.POJONode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.POJONode;
 
 /**
  * Direct tests of the typed JSON bridge through its public seam: plain-tree operations, typed value/tree conversion,
@@ -161,18 +161,6 @@ class TypedJsonTest {
     public record Point(int x, int y) {
     }
 
-    public static final class NoDefaultCtor {
-        private final String v;
-
-        public NoDefaultCtor(String v) {
-            this.v = v;
-        }
-
-        public String getV() {
-            return v;
-        }
-    }
-
     /** Serialization fails deterministically because its property getter throws. */
     public static final class Unserializable {
         public String getBoom() {
@@ -205,9 +193,6 @@ class TypedJsonTest {
     void typedBytesRoundTripAndPreserveBigDecimalScale() {
         BigDecimal value = new BigDecimal("1.50");
         byte[] bytes = typedJson.valueToBytes(value);
-        assertThat(new String(bytes, StandardCharsets.UTF_8))
-                .isEqualTo("[\"java.math.BigDecimal\",1.50]");
-
         Object decoded = typedJson.valueFromBytes(bytes);
         assertThat(decoded).isInstanceOf(BigDecimal.class).isEqualTo(value);
         assertThat(((BigDecimal) decoded).scale()).isEqualTo(2);
@@ -264,14 +249,15 @@ class TypedJsonTest {
                 mutableMap, immutableMap)) {
             Object decoded = typedJson.treeToValue(typedJson.valueToTree(value));
             assertThat(decoded).isEqualTo(value);
-            if (value instanceof List) {
-                assertThat(decoded).isInstanceOf(List.class);
-            } else if (value instanceof Set) {
-                assertThat(decoded).isInstanceOf(Set.class);
-            } else {
-                assertThat(decoded).isInstanceOf(Map.class);
-            }
+            assertThat(decoded.getClass()).isEqualTo(value.getClass());
         }
+
+        List<?> decodedList = (List<?>) typedJson.treeToValue(typedJson.valueToTree(immutableList));
+        assertThatThrownBy(() -> ((List<Object>) decodedList).add("c"))
+                .isInstanceOf(UnsupportedOperationException.class);
+        Map<?, ?> decodedMap = (Map<?, ?>) typedJson.treeToValue(typedJson.valueToTree(immutableMap));
+        assertThatThrownBy(() -> ((Map<Object, Object>) decodedMap).put("extra", 3))
+                .isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test
@@ -374,7 +360,7 @@ class TypedJsonTest {
     void failedTypedConversionFailsAsTypedJsonException() {
         assertThatThrownBy(() -> typedJson.treeToValue(typedJson.createObjectNode()))
                 .isInstanceOf(TypedJsonException.class);
-        String json = "{\"@class\":\"" + NoDefaultCtor.class.getName() + "\",\"v\":\"x\"}";
+        String json = "{\"@class\":\"" + Customer.class.getName() + "\",\"addresses\":42}";
         assertThatThrownBy(() -> typedJson.treeToValue(typedJson.readTree(utf8(json))))
                 .isInstanceOf(TypedJsonException.class);
     }

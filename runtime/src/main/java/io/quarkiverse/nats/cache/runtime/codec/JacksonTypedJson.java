@@ -1,63 +1,50 @@
 package io.quarkiverse.nats.cache.runtime.codec;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+
+import tools.jackson.databind.DefaultTyping;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.impl.DefaultTypeResolverBuilder;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The Jackson-backed {@link TypedJson} implementation.
  *
  * <p>
- * Two mappers are kept deliberately separate because of a Jackson constraint: with default typing
- * ({@code EVERYTHING}, property-based via {@code @class}) enabled, tree operations such as {@code readTree} /
- * {@code valueToTree} fail — they deserialize into {@code JsonNode}, which Jackson then tries to resolve
- * as a typed subtype and rejects. Therefore:
- * <ul>
- * <li>the typed mapper embeds type info (class ids, property-based) so that
- * {@code readValue(json, Object.class)} reconstructs the exact runtime class despite generic erasure of
- * {@code Uni<V>}. It is used only for serializing/deserializing whole objects via
- * {@code writeValueAsBytes} / {@code readValue(..., Object.class)} — never for tree operations;</li>
- * <li>the plain mapper performs all structural work (envelope, composite-key trees, and tree operations)
- * without any typing.</li>
- * </ul>
+ * The plain and typed mappers are deliberately separate: typed JSON carries polymorphic metadata and is used
+ * only for whole values, while plain JSON handles envelope and composite-key trees. Keeping those paths apart
+ * prevents metadata from being interpreted as a type id while parsing structural nodes.
  *
  * <p>
- * Typing behavior (verified empirically on Jackson 2.17 through 2.22): natural types (String, Integer,
- * Double, Boolean) serialize without a marker and decode back to their natural Java types; {@code Long} is
- * wrapped as {@code ["java.lang.Long",42]} so it stays distinct from {@code Integer}; POJOs get an
- * {@code @class} property carrying the exact runtime class name.
- *
- * <p>
- * <b>Typing mode:</b> {@link ObjectMapper.DefaultTyping#EVERYTHING} is deprecated since Jackson 2.17
- * (removed in Jackson 3.0) and the documented alternative {@code NON_FINAL_AND_ENUMS} was rejected after
- * empirical verification on Jackson 2.21.x: it does not type <em>final</em> classes, so final POJOs and
- * immutable collections ({@code List.of}, {@code Map.of}) serialize without a type id and fail to decode
- * back into their original shape. {@code EVERYTHING} is the only mode in which all of those round-trip
- * (verified: scalars, enums, final POJOs, mutable and immutable collections). Quarkus 3.x pins Jackson 2.x,
- * where this setting remains fully functional; if a future Quarkus ships Jackson 3, this implementation
- * must be revisited as part of that major migration.
- *
- * <p>
- * <b>Type safety:</b> stored type ids are untrusted input, so the typed mapper only resolves classes
- * accepted by the application's {@link CacheTypeAllowList}. Unknown properties are ignored so that entries
- * written before a field was removed from a cached class still decode after a rolling deploy.
+ * Jackson 3 removed the {@code EVERYTHING} default-typing mode. A small Jackson 3 resolver-builder extension
+ * restores the required all-types behavior using its supported type-resolver API. This is necessary because cache
+ * values have no declared Java return type at read time: final POJOs, records, scalars, and immutable collection
+ * implementations all need their runtime type retained. Stored type names are resolved only through the
+ * application's {@link CacheTypeAllowList}.
  */
-@SuppressWarnings("deprecation") // DefaultTyping.EVERYTHING: see class javadoc for the verified rationale
 final class JacksonTypedJson implements TypedJson {
 
-    /** The property name used for stored type markers with property-based default typing. */
+    /** The property name used for stored type markers. */
     private static final String TYPE_PROPERTY = "@class";
 
-    /** Plain mapper: structural JSON without default typing; never reconfigured. */
-    private final ObjectMapper plain = new ObjectMapper();
+    /** Plain mapper: structural JSON without polymorphic typing. */
+    private final ObjectMapper plain = JsonMapper.builder().build();
 
-    /** Typed mapper: whole-object (de)serialization only — never used for tree operations. */
+    /** Typed mapper: whole-value serialization only; tree operations use {@link #plain}. */
     private final ObjectMapper typed;
 
     JacksonTypedJson(CacheTypeAllowList allowList) {
@@ -96,7 +83,20 @@ final class JacksonTypedJson implements TypedJson {
     @Override
     public byte[] valueToBytes(Object value) {
         try {
-            return typed.writeValueAsBytes(value);
+            byte[] json = typed.writerFor(Object.class).writeValueAsBytes(value);
+            if (value == null) {
+                return json;
+            }
+            JsonNode tree = plain.readTree(json);
+            if (typeName(tree) == null) {
+                // Jackson leaves natural scalar values untyped even when a resolver is configured. Add the
+                // standard wrapper-array type id so the bridge preserves their exact runtime classes too.
+                ArrayNode typedScalar = plain.createArrayNode();
+                typedScalar.add(value.getClass().getName());
+                typedScalar.add(tree);
+                return plain.writeValueAsBytes(typedScalar);
+            }
+            return json;
         } catch (Exception e) {
             throw new TypedJsonException(e.getMessage(), e);
         }
@@ -105,7 +105,22 @@ final class JacksonTypedJson implements TypedJson {
     @Override
     public Object valueFromBytes(byte[] json) {
         try {
-            return typed.readValue(json, Object.class);
+            JsonNode tree = plain.readTree(json);
+            if (tree.isNull()) {
+                return null;
+            }
+            String typeName = typeName(tree);
+            if (typeName == null) {
+                if (tree.isValueNode()) {
+                    // Primitive JSON values have an unambiguous, safe natural Java representation. Retaining
+                    // this path also keeps plain scalar entries in pre-existing buckets readable.
+                    return typed.readValue(json, Object.class);
+                }
+                throw new TypedJsonException("Stored value has no runtime type marker", null);
+            }
+            return restoreCollectionRuntimeType(typeName, typed.readValue(json, Object.class));
+        } catch (TypedJsonException e) {
+            throw e;
         } catch (Exception e) {
             throw new TypedJsonException(e.getMessage(), e);
         }
@@ -114,7 +129,7 @@ final class JacksonTypedJson implements TypedJson {
     @Override
     public JsonNode valueToTree(Object value) {
         try {
-            return plain.readTree(typed.writeValueAsBytes(value));
+            return plain.readTree(valueToBytes(value));
         } catch (Exception e) {
             throw new TypedJsonException(e.getMessage(), e);
         }
@@ -123,24 +138,69 @@ final class JacksonTypedJson implements TypedJson {
     @Override
     public Object treeToValue(JsonNode tree) {
         try {
-            return typed.readValue(plain.writeValueAsBytes(tree), Object.class);
+            return valueFromBytes(plain.writeValueAsBytes(tree));
         } catch (Exception e) {
             throw new TypedJsonException(e.getMessage(), e);
         }
     }
 
+    private static String typeName(JsonNode tree) {
+        if (tree.isArray() && tree.size() == 2 && tree.get(0).isString()) {
+            return tree.get(0).asText();
+        }
+        if (tree.isObject() && tree.has(TYPE_PROPERTY)) {
+            return tree.path(TYPE_PROPERTY).asText(null);
+        }
+        return null;
+    }
+
+    /** Jackson 3 decodes JDK immutable collection implementations through mutable collection deserializers. */
+    private static Object restoreCollectionRuntimeType(String typeName, Object value) {
+        if (typeName.startsWith("java.util.ImmutableCollections$List") && value instanceof List<?> list) {
+            try {
+                return List.copyOf(list);
+            } catch (NullPointerException e) {
+                return Collections.unmodifiableList(new ArrayList<>(list));
+            }
+        }
+        if (typeName.startsWith("java.util.ImmutableCollections$Set") && value instanceof Set<?> set) {
+            try {
+                return Set.copyOf(set);
+            } catch (NullPointerException e) {
+                return Collections.unmodifiableSet(new LinkedHashSet<>(set));
+            }
+        }
+        if (typeName.startsWith("java.util.ImmutableCollections$Map") && value instanceof Map<?, ?> map) {
+            try {
+                return Map.copyOf(map);
+            } catch (NullPointerException e) {
+                return Collections.unmodifiableMap(new LinkedHashMap<>(map));
+            }
+        }
+        return value;
+    }
+
     private static ObjectMapper typedMapper(CacheTypeAllowList allowList) {
-        ObjectMapper mapper = JsonMapper.builder()
-                .activateDefaultTypingAsProperty(
-                        allowList.validator(),
-                        ObjectMapper.DefaultTyping.EVERYTHING,
-                        TYPE_PROPERTY)
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        return JsonMapper.builder()
+                .setDefaultTyping(new AllTypesResolverBuilder(allowList))
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .build();
-        // jackson-datatype-jsr310 is provided by quarkus-jackson; register it so JSR-310 date/time
-        // types round-trip instead of failing with "Java 8 date/time type not supported by default".
-        mapper.registerModule(new JavaTimeModule());
-        return mapper;
+    }
+
+    /** Applies class-name type ids to every value while delegating type resolution to the allow-list. */
+    private static final class AllTypesResolverBuilder extends DefaultTypeResolverBuilder {
+
+        private static final long serialVersionUID = 1L;
+
+        private AllTypesResolverBuilder(CacheTypeAllowList allowList) {
+            super(allowList.validator(), DefaultTyping.NON_FINAL_AND_RECORDS,
+                    JsonTypeInfo.As.PROPERTY, JsonTypeInfo.Id.CLASS, TYPE_PROPERTY);
+        }
+
+        @Override
+        public boolean useForType(tools.jackson.databind.JavaType type) {
+            return true;
+        }
     }
 }

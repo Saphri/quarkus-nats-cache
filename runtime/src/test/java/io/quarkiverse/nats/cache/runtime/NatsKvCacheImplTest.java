@@ -31,11 +31,12 @@ class NatsKvCacheImplTest {
     /** One bridge for the cache's codecs, as the recorder builds per application. */
     private static final TypedJson TYPED_JSON = TypedJson.create(JDK_ONLY);
     private static final KeyCodec KEYS = new KeyCodec(TYPED_JSON);
+    private static final ValueCodec VALUES = new ValueCodec(TYPED_JSON);
 
     private final FakeKvBucket fake = new FakeKvBucket();
     private final NatsKvCacheImpl cache = new NatsKvCacheImpl(
             NatsCacheInfo.of("test", Optional.empty(), Optional.empty(), 1), fake,
-            KEYS, new ValueCodec(TYPED_JSON));
+            KEYS, VALUES);
 
     private static <T> T await(Uni<T> uni) {
         return uni.await().atMost(Duration.ofSeconds(5));
@@ -124,8 +125,7 @@ class NatsKvCacheImplTest {
 
         // No expiresAfter → no per-item TTL at the seam (the adapter decides how to write that).
         assertThat(fake.createTtls).containsExactly(Duration.ofMinutes(5), null);
-        assertThat(fake.entries.values()).allSatisfy(
-                v -> assertThat(new String(v, StandardCharsets.UTF_8)).isEqualTo("{\"data\":\"loaded\"}"));
+        assertThat(fake.entries.values()).allSatisfy(v -> assertThat(VALUES.decode(v)).isEqualTo("loaded"));
     }
 
     @Test

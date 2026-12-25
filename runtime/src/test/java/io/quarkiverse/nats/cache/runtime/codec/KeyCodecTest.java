@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
 
@@ -162,16 +160,10 @@ class KeyCodecTest {
         }
     }
 
-    /** Not reconstructable by Jackson: no no-arg constructor and no creator. */
-    public static final class NoDefaultCtor {
-        private final String v;
-
-        public NoDefaultCtor(String v) {
-            this.v = v;
-        }
-
-        public String getV() {
-            return v;
+    /** Serialization fails deterministically, so this class cannot be used as a cache key. */
+    public static final class UnserializableKey {
+        public String getValue() {
+            throw new IllegalStateException("not serializable");
         }
     }
 
@@ -203,26 +195,18 @@ class KeyCodecTest {
     }
 
     @Test
-    void bigDecimalKeysPreserveStoredFormatAndScale() {
+    void bigDecimalKeysPreserveScale() {
         BigDecimal key = new BigDecimal("1.50");
-        // Literal produced by the pre-bridge KeyCodec's direct typed serialization of BigDecimal("1.50").
-        String oldStored = "WyJqYXZhLm1hdGguQmlnRGVjaW1hbCIsMS41MF0";
 
-        assertThat(codec.encode(key)).isEqualTo(oldStored);
-
-        Object decoded = codec.decode(oldStored);
+        Object decoded = codec.decode(codec.encode(key));
         assertThat(decoded).isInstanceOf(BigDecimal.class).isEqualTo(key);
         assertThat(((BigDecimal) decoded).scale()).isEqualTo(2);
     }
 
     @Test
-    void pojoKeysPreserveBigDecimalScaleInStoredJson() {
+    void pojoKeysPreserveBigDecimalScale() {
         ScaledKey key = new ScaledKey(new BigDecimal("1.50"));
         String encoded = codec.encode(key);
-
-        String json = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
-        assertThat(json).isEqualTo("{\"@class\":\"" + ScaledKey.class.getName()
-                + "\",\"amount\":[\"java.math.BigDecimal\",1.50]}");
 
         Object decoded = codec.decode(encoded);
         assertThat(decoded).isInstanceOf(ScaledKey.class).isEqualTo(key);
@@ -259,9 +243,13 @@ class KeyCodecTest {
     }
 
     @Test
-    void compositeKeysWithHeterogeneousElementsRoundTrip() {
-        CompositeCacheKey key = new CompositeCacheKey("user", 42L, new Point(3, 4));
-        Object decoded = codec.decode(codec.encode(key));
+    void compositeKeysWithHeterogeneousElementsRoundTripDeterministically() {
+        CompositeCacheKey key = new CompositeCacheKey(new K1(1), new K2(9));
+        String firstEncoding = codec.encode(key);
+        String secondEncoding = codec.encode(new CompositeCacheKey(new K1(1), new K2(9)));
+
+        assertThat(secondEncoding).isEqualTo(firstEncoding);
+        Object decoded = codec.decode(firstEncoding);
         assertThat(decoded).isInstanceOf(CompositeCacheKey.class);
         assertThat(decoded).isEqualTo(key);
     }
@@ -313,19 +301,19 @@ class KeyCodecTest {
     }
 
     @Test
-    void unsupportedKeyTypeIsRejectedAtStoreTimeNamingTheClass() {
-        NoDefaultCtor key = new NoDefaultCtor("value");
+    void unserializableKeyIsRejectedAtStoreTimeNamingTheClass() {
+        UnserializableKey key = new UnserializableKey();
         assertThatThrownBy(() -> codec.encode(key))
                 .isInstanceOf(CacheKeyEncodingException.class)
-                .hasMessageContaining(NoDefaultCtor.class.getName());
+                .hasMessageContaining(UnserializableKey.class.getName());
     }
 
     @Test
-    void unsupportedCompositeElementIsRejectedNamingTheClass() {
-        CompositeCacheKey key = new CompositeCacheKey("ok", new NoDefaultCtor("bad"));
+    void unserializableCompositeElementIsRejectedNamingTheClass() {
+        CompositeCacheKey key = new CompositeCacheKey("ok", new UnserializableKey());
         assertThatThrownBy(() -> codec.encode(key))
                 .isInstanceOf(CacheKeyEncodingException.class)
-                .hasMessageContaining(NoDefaultCtor.class.getName());
+                .hasMessageContaining(UnserializableKey.class.getName());
     }
 
     @Test

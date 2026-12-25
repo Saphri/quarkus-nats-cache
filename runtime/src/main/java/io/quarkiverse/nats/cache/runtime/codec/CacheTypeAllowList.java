@@ -7,10 +7,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jboss.logging.Logger;
 
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.cfg.MapperConfig;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator.Validity;
+import tools.jackson.databind.DatabindContext;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator.Validity;
 
 /**
  * Allow-list of the classes the codecs may instantiate from a stored {@code @class} type id.
@@ -111,7 +111,7 @@ public final class CacheTypeAllowList {
         private static final long serialVersionUID = 1L;
 
         @Override
-        public Validity validateSubClassName(MapperConfig<?> config, JavaType baseType, String subClassName) {
+        public Validity validateSubClassName(DatabindContext context, JavaType baseType, String subClassName) {
             if (subClassName.startsWith("[")) {
                 return Validity.INDETERMINATE; // array: decided on the resolved element type in validateSubType
             }
@@ -119,7 +119,7 @@ public final class CacheTypeAllowList {
         }
 
         @Override
-        public Validity validateSubType(MapperConfig<?> config, JavaType baseType, JavaType subType) {
+        public Validity validateSubType(DatabindContext context, JavaType baseType, JavaType subType) {
             JavaType type = subType;
             while (type.isArrayType()) {
                 type = type.getContentType();

@@ -1,7 +1,7 @@
 package io.quarkiverse.nats.cache.runtime.codec;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The typed JSON bridge: the one conversion point between cached Java keys and values and the plain JSON
