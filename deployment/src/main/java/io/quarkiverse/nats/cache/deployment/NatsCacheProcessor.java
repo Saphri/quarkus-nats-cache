@@ -1,5 +1,6 @@
 package io.quarkiverse.nats.cache.deployment;
 
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -7,6 +8,7 @@ import org.jboss.jandex.ClassInfo;
 
 import io.quarkiverse.nats.cache.runtime.NatsCacheBuildRecorder;
 import io.quarkiverse.nats.cache.runtime.NatsCachesBuildTimeConfig;
+import io.quarkus.arc.deployment.IgnoreSplitPackageBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem;
 import io.quarkus.cache.CacheManagerInfo;
 import io.quarkus.cache.DefaultCacheKey;
@@ -33,6 +35,19 @@ public class NatsCacheProcessor {
     @BuildStep
     FeatureBuildItem feature() {
         return new FeatureBuildItem("nats-cache");
+    }
+
+    /**
+     * Suppresses Arc's split-package warning for {@code io.quarkus.cache}. Quarkus 4 splits that package across
+     * {@code quarkus-cache-api} (API) and {@code quarkus-cache} (runtime), which are always present together
+     * whenever this extension is installed; the class sets are disjoint, so the warning is spurious and there is
+     * nothing this extension can do about the upstream layout. Only the exact package is excluded, not
+     * {@code io.quarkus.cache.*}: subpackages such as {@code io.quarkus.cache.runtime} come from a single archive
+     * and should still be flagged if they ever split.
+     */
+    @BuildStep
+    IgnoreSplitPackageBuildItem ignoreQuarkusCacheSplitPackage() {
+        return new IgnoreSplitPackageBuildItem(List.of("io.quarkus.cache"));
     }
 
     /**
