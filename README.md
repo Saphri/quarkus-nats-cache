@@ -9,6 +9,62 @@ The extension builds on the Quarkiverse [`quarkus-nats-jetstream-client`](https:
 client extension (the messaging-free split of `quarkus-reactive-messaging-nats-jetstream`): connection lifecycle, auth/TLS, the NATS JetStream **dev service** (zero-config local dev and test),
 and native-image support all come from there.
 
+## Releases
+
+Releases are published to [GitHub Packages](https://github.com/Saphri/quarkus-nats-cache/packages) and [GitHub Releases](https://github.com/Saphri/quarkus-nats-cache/releases). GitHub Packages requires authentication even for public packages.
+
+| Release line | Branch | Version | Quarkus | Java |
+|---|---|---|---|---|
+| 2.0.x | `main` | `2.0.z` (first release `2.0.0`) | 4.0.2.1 | 21 or newer |
+| 1.0.x | `3.40.x` | `1.0.z` (first release `1.0.0`) | 3.40.x | 17 or newer |
+
+### Consuming from GitHub Packages
+
+Add the repository to the consuming project's `pom.xml`:
+
+```xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/Saphri/quarkus-nats-cache</url>
+  </repository>
+</repositories>
+
+<dependency>
+  <groupId>io.quarkiverse.nats-cache</groupId>
+  <artifactId>quarkus-nats-cache</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+Authenticate in `~/.m2/settings.xml` with a GitHub token that has the `read:packages` scope:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>github</id>
+      <username>YOUR_GITHUB_USERNAME</username>
+      <password>${env.GITHUB_PACKAGES_TOKEN}</password>
+      <repositoryOrigins>
+        <repositoryOrigin>https://maven.pkg.github.com</repositoryOrigin>
+      </repositoryOrigins>
+    </server>
+  </servers>
+</settings>
+```
+
+### Publishing a release
+
+Release from `main` or `3.40.x` with the `Release` workflow, either from Actions or the GitHub CLI:
+
+```shell
+gh workflow run release.yml --ref main -f version=2.0.0 -f dry_run=true
+gh workflow run release.yml --ref 3.40.x -f version=1.0.0 -f dry_run=true
+```
+
+`dry_run` defaults to `true`. A dry run validates the version, waits for the latest `Build` run for the branch commit to succeed, builds and tests the versioned source, and publishes nothing. Set `dry_run=false` to publish the parent and extension modules to GitHub Packages, push the `vX.Y.Z` tag, and create the GitHub Release. Release commits exist only on the tag; `main` and `3.40.x` stay at `999-SNAPSHOT`.
+
 ## Features
 
 - Drop-in backend for the Quarkus cache API — no JCache/JSR-107, no new annotations
@@ -38,7 +94,7 @@ and native-image support all come from there.
 <dependency>
   <groupId>io.quarkiverse.nats-cache</groupId>
   <artifactId>quarkus-nats-cache</artifactId>
-  <version>1.0.0-SNAPSHOT</version>
+  <version>1.0.0</version>
 </dependency>
 ```
 

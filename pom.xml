@@ -30,6 +30,14 @@
     </license>
   </licenses>
 
+  <distributionManagement>
+    <repository>
+      <id>github</id>
+      <name>GitHub Packages</name>
+      <url>https://maven.pkg.github.com/Saphri/quarkus-nats-cache</url>
+    </repository>
+  </distributionManagement>
+
   <modules>
     <module>runtime</module>
     <module>deployment</module>
